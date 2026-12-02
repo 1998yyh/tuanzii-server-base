@@ -14,6 +14,8 @@ import { StockSectorsService } from './stock-sectors.service';
 import { StockPerformanceController } from './stock-performance.controller';
 import { StockPerformanceService } from './stock-performance.service';
 import { StockScanRetentionService } from './stock-scan-retention.service';
+import { StockStatusController } from './stock-status.controller';
+import { StockStatusService } from './stock-status.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([StockSignalScanRun, StockSignal, StockWatchlist])],
@@ -22,6 +24,7 @@ import { StockScanRetentionService } from './stock-scan-retention.service';
     WatchlistController,
     StockSectorsController,
     StockPerformanceController,
+    StockStatusController,
   ],
   providers: [
     StockSignalsService,
@@ -31,6 +34,7 @@ import { StockScanRetentionService } from './stock-scan-retention.service';
     StockSectorsService,
     StockPerformanceService,
     StockScanRetentionService,
+    StockStatusService,
   ],
 })
 export class StockSignalsModule {}
