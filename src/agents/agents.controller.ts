@@ -96,7 +96,7 @@ export class AgentsController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: '删除 Agent（软删除）',
-    description: '置 is_active=false，该 Agent 下的会话将不可继续发消息',
+    description: '置 is_active=false 并写入 deleted_at，从列表移除但保留数据库记录',
   })
   @ApiResponse({ status: 204, description: '删除成功' })
   @ApiResponse({ status: 404, description: 'Agent 不存在' })

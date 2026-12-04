@@ -107,11 +107,12 @@ export class AgentsService {
     return this.toResponse(saved, await this.aiChannelsService.getById(saved.channelId));
   }
 
-  /** 软删除：is_active = false；重新激活通过 update 传 isActive=true */
+  /** 软删除：置 is_active = false 并写入 deleted_at，从列表移除但保留库内记录 */
   async remove(userId: string, id: string): Promise<void> {
     const agent = await this.findOwnedOrFail(userId, id);
     agent.isActive = false;
     await this.agentRepo.save(agent);
+    await this.agentRepo.softDelete({ id: agent.id, userId });
   }
 
   /** Agent 已关联的 MCP Server 列表（脱敏视图） */

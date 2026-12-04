@@ -49,6 +49,7 @@ describe('AgentsService', () => {
     conversations: [],
     createdAt: new Date(),
     updatedAt: new Date(),
+    deletedAt: null,
   };
 
   const createDto = {
@@ -95,6 +96,7 @@ describe('AgentsService', () => {
             save: jest.fn(async (v) => v),
             findOne: jest.fn(),
             findAndCount: jest.fn(),
+            softDelete: jest.fn(),
             // findAll 的 N+1 修复：批量查渠道走 agentRepo.manager.getRepository(AiChannel)
             manager: {
               getRepository: jest.fn(() => ({
@@ -220,13 +222,14 @@ describe('AgentsService', () => {
   });
 
   describe('remove', () => {
-    it('应该是软删除（isActive = false）', async () => {
+    it('应该是软删除（isActive = false 且写入 deleted_at）', async () => {
       repo.findOne.mockResolvedValue({ ...baseAgent });
 
       await service.remove('user-1', 'agent-1');
 
       const saved = repo.save.mock.calls[0][0] as AgentConfig;
       expect(saved.isActive).toBe(false);
+      expect(repo.softDelete).toHaveBeenCalledWith({ id: 'agent-1', userId: 'user-1' });
     });
 
     it('他人的 Agent 应该抛 404 且不写库', async () => {
@@ -234,6 +237,7 @@ describe('AgentsService', () => {
 
       await expect(service.remove('other-user', 'agent-1')).rejects.toThrow(NotFoundException);
       expect(repo.save).not.toHaveBeenCalled();
+      expect(repo.softDelete).not.toHaveBeenCalled();
     });
   });
 
