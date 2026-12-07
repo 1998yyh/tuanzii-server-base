@@ -1,5 +1,15 @@
 # 变更记录
 
+## 2026-12-07 — 循势观察池距 B 点涨幅
+
+- 任务分支为 `feature/watchlist-b-point-return`。原临时 worktree 的工作文件已消失，Git 没有该功能的提交或暂存改动。本次恢复原 worktree，按循势前端契约补齐服务端实现。
+- `watchlist.controller.ts`、`watchlist.service.ts` 与 `dto/query-watchlist-returns.dto.ts` 新增只读 `GET /api/stock-watchlist/returns?ids=...`。每次接受 1 至 50 个条目 UUID，按登录用户和 ID 一起查库，其他账号和不存在的 ID 均省略。
+- `watchlist-return.ts` 计算 B 日之后首个有交易日线的开盘至 S 日收盘的区间涨幅。观察中的条目使用最新已收盘日。上海盘中排除当天收盘价；S 日尚未收盘、S 日无日线、行情失败分别给出原因。响应含实际起止日期、价格、来源和前复权标记。
+- `stock-performance.service.ts` 复用日线解析、行情源及四路并发限制。先用东方财富，必要时整只切至腾讯前复权日线。相同请求合并并短暂缓存，入池依据、S 状态或交易时段变化后重新计算。对已有公开涨幅接口进行了回归验证。
+- 新增 `test/stock-signals/watchlist-returns.{service,controller}.spec.ts`。股票专项 Jest 15 套件、171 项通过，全量 Jest 80 套件、936 项通过。`pnpm lint`、`pnpm typecheck`、`pnpm build` 和 `git diff --check` 通过。以虚构观察条目调用本地编译服务，成功从东方财贷取到 600519 的前复权日线，起点为 2026-11-26 开盘，终点为 2026-12-04 收盘。
+- 兼容性与发布顺序：已有接口兼容。依赖、配置、数据库迁移均不适用。先发布本后端并验收新增接口，再发布循势前端。本次为本地交付。
+- 风险与回退：行情缺失或历史窗口被截断时返回空涨幅及原因。接口只读，回退代码即可，已登记的观察池和 S 信号无需数据恢复。
+
 ## 2026-11-09 — 新数据扫描后联动观察池 S 状态
 
 - 分支：`feature/scan-watchlist-evaluation`，基于 `origin/main`，临时 worktree 隔离，保留原主目录未提交媒体改动。

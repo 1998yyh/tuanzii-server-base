@@ -8,19 +8,25 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { User } from '../users/users.entity';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { QueryWatchlistReturnsDto } from './dto/query-watchlist-returns.dto';
+import { StockPerformanceService } from './stock-performance.service';
 import { WatchlistService } from './watchlist.service';
 import { AddWatchlistItemsDto } from './dto/add-watchlist-items.dto';
 
 @ApiTags('Stock Watchlist')
 @Controller('stock-watchlist')
 export class WatchlistController {
-  constructor(private readonly watchlistService: WatchlistService) {}
+  constructor(
+    private readonly watchlistService: WatchlistService,
+    private readonly performance: StockPerformanceService,
+  ) {}
 
   @Get()
   @UseGuards(JwtAuthGuard)
@@ -30,6 +36,18 @@ export class WatchlistController {
   @ApiResponse({ status: 401, description: '未授权' })
   async list(@CurrentUser() user: Omit<User, 'password'>) {
     return { items: await this.watchlistService.list(user.id) };
+  }
+
+  @Get('returns')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: '查询本人观察池条目自 B 点次一交易日开盘以来的前复权涨幅' })
+  async returns(
+    @CurrentUser() user: Omit<User, 'password'>,
+    @Query() query: QueryWatchlistReturnsDto,
+  ) {
+    const rows = await this.watchlistService.findOwnedItems(user.id, query.ids);
+    return this.performance.getWatchlistReturns(rows);
   }
 
   @Post()

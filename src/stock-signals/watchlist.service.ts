@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { StockSignal } from './entities/stock-signal.entity';
 import { StockWatchlist, WatchlistStatus } from './entities/watchlist.entity';
 import { MAIN_BOARD_CODE, StockSignalsService } from './stock-signals.service';
@@ -66,6 +66,10 @@ export class WatchlistService {
           ? -1
           : 1,
     );
+  }
+
+  findOwnedItems(userId: string, ids: string[]) {
+    return this.watchRepo.findBy({ userId, id: In(ids) });
   }
 
   /**
