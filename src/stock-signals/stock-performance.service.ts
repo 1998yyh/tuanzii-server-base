@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
   calculateWatchlistReturn,
   priceChangePercent,
@@ -28,9 +28,16 @@ interface EastmoneyHistory {
   data: { code: string; klines: unknown } | null;
 }
 
-interface EastmoneyQuotes {
+interface EastmoneyBatchQuotes {
   rc: number;
-  data: Record<string, unknown> | null;
+  data: { diff?: unknown } | null;
+}
+
+interface EastmoneyQuote {
+  code: string;
+  price: number | null;
+  changePercent: number | null;
+  quoteTime: string | null;
 }
 
 interface TencentResponse {
@@ -44,6 +51,11 @@ class QuoteCache<T> {
   private readonly pending = new Map<string, Promise<T>>();
 
   constructor(private readonly hasPrice: (item: T) => boolean) {}
+
+  has(key: string): boolean {
+    const hit = this.items.get(key);
+    return (hit !== undefined && hit.expires > Date.now()) || this.pending.has(key);
+  }
 
   get(key: string, load: () => Promise<T>): Promise<T> {
     const hit = this.items.get(key);
@@ -64,10 +76,16 @@ class QuoteCache<T> {
 
 @Injectable()
 export class StockPerformanceService {
+  private readonly logger = new Logger(StockPerformanceService.name);
   private readonly cache = new QuoteCache<StockPerformance>(
     (item) => item.dayPercent !== null || item.sincePercent !== null,
   );
   private readonly returns = new QuoteCache<WatchlistReturn>((item) => item.returnPercent !== null);
+  private readonly quoteCache = new Map<
+    string,
+    { expires: number; quote: EastmoneyQuote | null }
+  >();
+  private readonly pendingQuotes = new Map<string, Promise<EastmoneyQuote | null>>();
   private active = 0;
   private readonly waiting: Array<() => void> = [];
 
@@ -82,11 +100,26 @@ export class StockPerformanceService {
     ) {
       throw new BadRequestException('请选择今天或之前的有效日期');
     }
-    return { items: await Promise.all([...new Set(codes)].map((code) => this.cached(date, code))) };
+    const unique = [...new Set(codes)];
+    const missing = unique.filter((code) => !this.cache.has(`${date}:${code}`));
+    const quotes = missing.length
+      ? await this.loadEastmoneyQuotes(missing)
+      : new Map<string, EastmoneyQuote | null>();
+    return {
+      items: await Promise.all(
+        unique.map((code) => this.cached(date, code, quotes.get(code) ?? null)),
+      ),
+    };
   }
 
-  private cached(date: string, code: string): Promise<StockPerformance> {
-    return this.cache.get(`${date}:${code}`, () => this.limited(() => this.load(date, code)));
+  private cached(
+    date: string,
+    code: string,
+    quote: EastmoneyQuote | null,
+  ): Promise<StockPerformance> {
+    return this.cache.get(`${date}:${code}`, () =>
+      this.limited(() => this.load(date, code, quote)),
+    );
   }
 
   async getWatchlistReturns(entries: ReturnEntry[]) {
@@ -168,8 +201,12 @@ export class StockPerformanceService {
     }
   }
 
-  private async load(date: string, code: string): Promise<StockPerformance> {
-    const primary = await this.loadEastmoney(date, code);
+  private async load(
+    date: string,
+    code: string,
+    quote: EastmoneyQuote | null,
+  ): Promise<StockPerformance> {
+    const primary = await this.loadEastmoney(date, code, quote);
     if (this.coverage(primary) === 2) return primary;
     const backup = await this.loadTencent(date, code);
     // 整只股票选择一个来源；备用没有更完整时保留东财有效的部分数据。
@@ -182,7 +219,100 @@ export class StockPerformanceService {
     return Number(day) + Number(since);
   }
 
-  private async loadEastmoney(date: string, code: string): Promise<StockPerformance> {
+  private async loadEastmoneyQuotes(codes: string[]): Promise<Map<string, EastmoneyQuote | null>> {
+    const result = new Map<string, EastmoneyQuote | null>();
+    const waitList: Array<[string, Promise<EastmoneyQuote | null>]> = [];
+    const toFetch: string[] = [];
+    const now = Date.now();
+
+    for (const code of codes) {
+      const hit = this.quoteCache.get(code);
+      if (hit && hit.expires > now) {
+        result.set(code, hit.quote);
+        continue;
+      }
+      const pending = this.pendingQuotes.get(code);
+      if (pending) {
+        waitList.push([code, pending]);
+        continue;
+      }
+      toFetch.push(code);
+    }
+
+    if (toFetch.length) {
+      const batchPromise = this.limited(() => this.fetchEastmoneyQuotes(toFetch));
+      for (const code of toFetch) {
+        const entryPromise = batchPromise
+          .then((map) => {
+            const quote = map.get(code) ?? null;
+            if (this.quoteCache.size >= 1000) {
+              this.quoteCache.delete(this.quoteCache.keys().next().value!);
+            }
+            const hasValidQuote =
+              quote !== null && quote.price !== null && quote.quoteTime !== null;
+            this.quoteCache.set(code, {
+              quote,
+              expires: Date.now() + (hasValidQuote ? 30000 : 5000),
+            });
+            return quote;
+          })
+          .finally(() => this.pendingQuotes.delete(code));
+        this.pendingQuotes.set(code, entryPromise);
+        waitList.push([code, entryPromise]);
+      }
+    }
+
+    if (waitList.length) {
+      const resolved = await Promise.all(waitList.map(([, promise]) => promise));
+      waitList.forEach(([code], index) => {
+        result.set(code, resolved[index]);
+      });
+    }
+    return result;
+  }
+
+  private async fetchEastmoneyQuotes(codes: string[]): Promise<Map<string, EastmoneyQuote>> {
+    const map = new Map<string, EastmoneyQuote>();
+    const secids = codes.map((code) => `${code.startsWith('6') ? 1 : 0}.${code}`);
+    const expected = new Set(secids);
+    const quoteUrl = new URL('https://push2.eastmoney.com/api/qt/ulist.np/get');
+    quoteUrl.search = new URLSearchParams({
+      fltt: '2',
+      invt: '2',
+      fields: 'f2,f3,f12,f13,f124',
+      secids: secids.join(','),
+    }).toString();
+    try {
+      const body = (await this.json(quoteUrl)) as EastmoneyBatchQuotes;
+      if (body.rc !== 0 || !Array.isArray(body.data?.diff)) return map;
+      for (const raw of body.data.diff) {
+        if (!raw || typeof raw !== 'object') continue;
+        const row = raw as Record<string, unknown>;
+        const code =
+          typeof row.f12 === 'string' || typeof row.f12 === 'number' ? String(row.f12) : '';
+        if (!code) continue;
+        const market = row.f13 !== undefined ? Number(row.f13) : code.startsWith('6') ? 1 : 0;
+        if (!expected.has(`${market}.${code}`)) continue;
+        map.set(code, {
+          code,
+          price: this.price(row.f2),
+          changePercent: this.number(row.f3),
+          quoteTime: this.quoteTime(row.f124),
+        });
+      }
+    } catch (error) {
+      this.logger.warn(
+        `东方财富批量报价请求失败 (${codes.length} 只): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    return map;
+  }
+
+  private async loadEastmoney(
+    date: string,
+    code: string,
+    quote: EastmoneyQuote | null,
+  ): Promise<StockPerformance> {
     const item: StockPerformance = {
       code,
       date,
@@ -196,25 +326,10 @@ export class StockPerformanceService {
       fetchedAt: new Date().toISOString(),
     };
     try {
-      const market = code.startsWith('6') ? 1 : 0;
       const start = new Date(`${date}T00:00:00Z`);
       start.setUTCDate(start.getUTCDate() - 45);
-      const quoteUrl = new URL('https://push2.eastmoney.com/api/qt/stock/get');
-      quoteUrl.search = new URLSearchParams({
-        fltt: '2',
-        invt: '2',
-        fields: 'f43,f57,f86,f170',
-        secid: `${market}.${code}`,
-      }).toString();
-      let quote: Record<string, unknown> | undefined;
-      try {
-        const body = (await this.json(quoteUrl)) as EastmoneyQuotes;
-        if (body.rc === 0 && body.data?.f57 === code) quote = body.data;
-      } catch {
-        /* 历史涨幅仍可独立展示，不混用其他来源。 */
-      }
-      const quoteTime = this.quoteTime(quote?.f86);
-      const price = this.price(quote?.f43);
+      const quoteTime = quote?.quoteTime ?? null;
+      const price = quote?.price ?? null;
       item.quoteAsOf = quoteTime;
       const quoteDate = quoteTime
         ? new Date(new Date(quoteTime).getTime() + 8 * 3600000).toISOString().slice(0, 10)
@@ -228,7 +343,7 @@ export class StockPerformanceService {
         date === today &&
         (now.toISOString().slice(11, 16) < '15:00' || quoteDate !== date || quoteClock < '15:00');
       if (date === today) {
-        const day = quoteDate === date ? this.number(quote?.f170) : null;
+        const day = quoteDate === date ? (quote?.changePercent ?? null) : null;
         if (day !== null && price !== null) {
           item.dayPercent = day;
           item.dayReason = null;
@@ -259,7 +374,10 @@ export class StockPerformanceService {
       }
       item.fetchedAt = new Date().toISOString();
       return item;
-    } catch {
+    } catch (error) {
+      this.logger.warn(
+        `东方财富行情加载失败 (${code} @ ${date}): ${error instanceof Error ? error.message : String(error)}`,
+      );
       return item;
     }
   }
@@ -331,7 +449,10 @@ export class StockPerformanceService {
       }
       item.fetchedAt = new Date().toISOString();
       return item;
-    } catch {
+    } catch (error) {
+      this.logger.warn(
+        `腾讯备用行情加载失败 (${code} @ ${date}): ${error instanceof Error ? error.message : String(error)}`,
+      );
       return item;
     }
   }

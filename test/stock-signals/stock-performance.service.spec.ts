@@ -18,22 +18,28 @@ describe('东方财富优先、腾讯备用的筛选日与距今涨幅', () => {
     json: async () => ({ rc: 0, data: { code, klines } }),
   });
   const quotes = (
-    code = '600396',
+    codes: string | string[] = '600396',
     price: unknown = 12,
     time: unknown = epoch('2026-10-27T02:00:00Z'),
     change: unknown = 3,
-  ) => ({
-    ok: true,
-    json: async () => ({
-      rc: 0,
-      data: {
-        f57: code,
-        f43: price,
-        f86: time,
-        f170: change,
-      },
-    }),
-  });
+  ) => {
+    const list = Array.isArray(codes) ? codes : [codes];
+    return {
+      ok: true,
+      json: async () => ({
+        rc: 0,
+        data: {
+          diff: list.map((code) => ({
+            f12: code,
+            f13: code.startsWith('6') ? 1 : 0,
+            f2: price,
+            f124: time,
+            f3: change,
+          })),
+        },
+      }),
+    };
+  };
   function mock(
     options: {
       klines?: unknown;
@@ -45,11 +51,17 @@ describe('东方财富优先、腾讯备用的筛选日与距今涨幅', () => {
   ) {
     fetchMock.mockImplementation(async (url: URL) => {
       if (url.hostname === 'web.ifzq.gtimg.cn') throw new Error('backup unavailable');
-      const code = (url.searchParams.get('secid') ?? url.searchParams.get('secids'))!.split('.')[1];
-      if (url.hostname === 'push2his.eastmoney.com') return history(code, options.klines ?? bars);
+      if (url.hostname === 'push2his.eastmoney.com') {
+        const code = url.searchParams.get('secid')!.split('.')[1];
+        return history(code, options.klines ?? bars);
+      }
       if (options.quoteFails) throw new Error('quote unavailable');
+      const codes = url.searchParams
+        .get('secids')!
+        .split(',')
+        .map((secid) => secid.split('.')[1]);
       return quotes(
-        code,
+        codes,
         'price' in options ? options.price : 12,
         'time' in options ? options.time : epoch('2026-10-27T02:00:00Z'),
         'change' in options ? options.change : 3,
@@ -221,23 +233,63 @@ describe('东方财富优先、腾讯备用的筛选日与距今涨幅', () => {
     await service.get('2026-09-10', ['600396']);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     await service.get('2026-09-09', ['600396']);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    // 实时报价按股票代码缓存 30 秒，跨日期查询复用已缓存报价，只需再查一次日线
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     jest.setSystemTime(new Date('2026-10-27T02:01:31Z'));
     await service.get('2026-09-10', ['600396']);
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+  it('批量查询 10 只股票时合并为 1 次东财实时报价请求，且单只缺失隔离', async () => {
+    fetchMock.mockImplementation(async (url: URL) => {
+      if (url.hostname === 'web.ifzq.gtimg.cn') throw new Error('backup unavailable');
+      if (url.hostname === 'push2.eastmoney.com') {
+        expect(url.pathname).toBe('/api/qt/ulist.np/get');
+        const codes = url.searchParams
+          .get('secids')!
+          .split(',')
+          .map((secid) => secid.split('.')[1]);
+        // 模拟 600003 在批量报价中缺失，其余 9 只正常返回
+        return quotes(codes.filter((code) => code !== '600003'));
+      }
+      const code = url.searchParams.get('secid')!.split('.')[1];
+      return history(code);
+    });
+    const codes = Array.from({ length: 10 }, (_, index) => String(600000 + index));
+    const { items } = await service.get('2026-09-10', codes);
+    const quoteCalls = fetchMock.mock.calls.filter(
+      ([url]) => (url as URL).hostname === 'push2.eastmoney.com',
+    );
+    const historyCalls = fetchMock.mock.calls.filter(
+      ([url]) => (url as URL).hostname === 'push2his.eastmoney.com',
+    );
+    expect(quoteCalls).toHaveLength(1);
+    expect(historyCalls).toHaveLength(10);
+    expect(items.filter((item) => item.sincePercent === 20)).toHaveLength(9);
+    expect(items.find((item) => item.code === '600003')).toMatchObject({
+      dayPercent: 19.99,
+      sincePercent: null,
+      sinceReason: '无有效最新报价',
+    });
   });
   it('跨批全局四路请求且单股失败隔离', async () => {
     let active = 0,
       peak = 0;
     fetchMock.mockImplementation(async (url: URL) => {
       if (url.hostname === 'web.ifzq.gtimg.cn') throw new Error('backup unavailable');
-      const code = (url.searchParams.get('secid') ?? url.searchParams.get('secids'))!.split('.')[1];
       active++;
       peak = Math.max(peak, active);
       await new Promise((resolve) => setImmediate(resolve));
       active--;
+      if (url.hostname === 'push2.eastmoney.com') {
+        const codes = url.searchParams
+          .get('secids')!
+          .split(',')
+          .map((secid) => secid.split('.')[1]);
+        return quotes(codes.filter((code) => code !== '600001'));
+      }
+      const code = url.searchParams.get('secid')!.split('.')[1];
       if (code === '600001') throw new Error('network');
-      return url.hostname === 'push2his.eastmoney.com' ? history(code) : quotes(code);
+      return history(code);
     });
     const codes = Array.from({ length: 12 }, (_, index) => String(600000 + index));
     const batches = await Promise.all([
@@ -433,7 +485,8 @@ describe('东方财富优先、腾讯备用的筛选日与距今涨幅', () => {
         .flatMap((result) => result.items)
         .every((item) => item.source === 'tencent' && item.sincePercent === 50),
     ).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(24);
+    // 2 次批量报价 + 8 次东财日线 + 8 次腾讯备用 = 18 次（原为 24 次）
+    expect(fetchMock).toHaveBeenCalledTimes(18);
   });
   it('非法日期和未来日期不外呼', async () => {
     for (const date of ['2026-02-30', '2026-10-28', 'bad'])
