@@ -223,7 +223,7 @@ describe('东方财富优先、腾讯备用的筛选日与距今涨幅', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
-  it('跨日期隔离缓存，重复与并发查询复用请求，30 秒后刷新', async () => {
+  it('跨日期隔离缓存，重复与并发查询复用请求，盘中 5 分钟后刷新', async () => {
     mock();
     await Promise.all([
       service.get('2026-09-10', ['600396', '600396']),
@@ -233,11 +233,49 @@ describe('东方财富优先、腾讯备用的筛选日与距今涨幅', () => {
     await service.get('2026-09-10', ['600396']);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     await service.get('2026-09-09', ['600396']);
-    // 实时报价按股票代码缓存 30 秒，跨日期查询复用已缓存报价，只需再查一次日线
+    // 实时报价按股票代码缓存，跨日期查询复用已缓存报价，只需再查一次日线
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    jest.setSystemTime(new Date('2026-10-27T02:01:31Z'));
+    jest.setSystemTime(new Date('2026-10-27T02:06:01Z'));
     await service.get('2026-09-10', ['600396']);
     expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+  it('盘后缓存 6 小时，调用 invalidate 后强制重新拉取', async () => {
+    jest.setSystemTime(new Date('2026-10-27T08:00:00Z')); // 北京时间 16:00 盘后
+    mock({ time: epoch('2026-10-27T07:00:00Z'), change: 3 });
+    expect((await service.get('2026-10-27', ['600396'])).items[0].dayPercent).toBe(3);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // 3 小时后仍命中缓存，不外呼
+    jest.setSystemTime(new Date('2026-10-27T11:00:00Z'));
+    expect((await service.get('2026-10-27', ['600396'])).items[0].dayPercent).toBe(3);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // 强制刷新清缓存后立即重新拉取
+    service.invalidate('2026-10-27');
+    expect((await service.get('2026-10-27', ['600396'])).items[0].dayPercent).toBe(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+  it('缓存到期重拉时上游失败，保留上次有效结果不退化为无当日报价', async () => {
+    mock({ time: epoch('2026-10-27T02:00:00Z'), change: 3 });
+    expect((await service.get('2026-10-27', ['600396'])).items[0]).toMatchObject({
+      dayPercent: 3,
+      dayReason: null,
+    });
+    jest.setSystemTime(new Date('2026-10-27T02:06:01Z'));
+    fetchMock.mockRejectedValue(new Error('upstream down'));
+    expect((await service.get('2026-10-27', ['600396'])).items[0]).toMatchObject({
+      dayPercent: 3,
+      dayReason: null,
+    });
+  });
+  it('盘后实时报价缺失时使用东财今日收盘日线 f59 兜底', async () => {
+    jest.setSystemTime(new Date('2026-10-27T07:10:00Z')); // 北京时间 15:10 盘后
+    mock({ quoteFails: true });
+    expect((await service.get('2026-10-27', ['600396'])).items[0]).toMatchObject({
+      dayPercent: 3,
+      sincePercent: 0,
+      dayReason: null,
+      sinceReason: null,
+      source: 'eastmoney',
+    });
   });
   it('批量查询 10 只股票时合并为 1 次东财实时报价请求，且单只缺失隔离', async () => {
     fetchMock.mockImplementation(async (url: URL) => {
@@ -426,7 +464,7 @@ describe('东方财富优先、腾讯备用的筛选日与距今涨幅', () => {
     withBackup(tencent(), false);
     expect((await service.get('2026-09-10', ['600396'])).items[0].source).toBe('tencent');
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    jest.setSystemTime(new Date('2026-10-27T02:01:31Z'));
+    jest.setSystemTime(new Date('2026-10-27T02:06:01Z'));
     expect((await service.get('2026-09-10', ['600396'])).items[0].source).toBe('eastmoney');
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });

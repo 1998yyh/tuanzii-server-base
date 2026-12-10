@@ -45,16 +45,34 @@ interface TencentResponse {
   data?: Record<string, { qfqday?: unknown; qt?: Record<string, unknown> }>;
 }
 
-// 合并同键的在途行情请求；短缓存避免同时打开多个页面时重复占用上游配额。
+const TRADING_CACHE_MS = 5 * 60 * 1000;
+const OFF_HOURS_CACHE_MS = 6 * 60 * 60 * 1000;
+const STALE_RETRY_MS = 60 * 1000;
+const FAILURE_CACHE_MS = 5 * 1000;
+
+// 合并同键的在途行情请求；盘中缓存 5 分钟、盘后/休市缓存 6 小时，过期重拉失败时保留上次有效值。
 class QuoteCache<T> {
   private readonly items = new Map<string, { expires: number; item: T }>();
   private readonly pending = new Map<string, Promise<T>>();
 
-  constructor(private readonly hasPrice: (item: T) => boolean) {}
+  constructor(
+    private readonly hasPrice: (item: T) => boolean,
+    private readonly successTtl: () => number,
+  ) {}
 
   has(key: string): boolean {
     const hit = this.items.get(key);
     return (hit !== undefined && hit.expires > Date.now()) || this.pending.has(key);
+  }
+
+  deleteByPrefix(prefix?: string) {
+    if (!prefix) {
+      this.items.clear();
+      return;
+    }
+    for (const key of this.items.keys()) {
+      if (key.startsWith(prefix)) this.items.delete(key);
+    }
   }
 
   get(key: string, load: () => Promise<T>): Promise<T> {
@@ -64,8 +82,15 @@ class QuoteCache<T> {
     if (pending) return pending;
     const job = load()
       .then((item) => {
+        if (!this.hasPrice(item) && hit && this.hasPrice(hit.item)) {
+          this.items.set(key, { item: hit.item, expires: Date.now() + STALE_RETRY_MS });
+          return hit.item;
+        }
         if (this.items.size >= 1000) this.items.delete(this.items.keys().next().value!);
-        this.items.set(key, { item, expires: Date.now() + (this.hasPrice(item) ? 30000 : 5000) });
+        this.items.set(key, {
+          item,
+          expires: Date.now() + (this.hasPrice(item) ? this.successTtl() : FAILURE_CACHE_MS),
+        });
         return item;
       })
       .finally(() => this.pending.delete(key));
@@ -79,8 +104,12 @@ export class StockPerformanceService {
   private readonly logger = new Logger(StockPerformanceService.name);
   private readonly cache = new QuoteCache<StockPerformance>(
     (item) => item.dayPercent !== null || item.sincePercent !== null,
+    () => this.successCacheTtl(),
   );
-  private readonly returns = new QuoteCache<WatchlistReturn>((item) => item.returnPercent !== null);
+  private readonly returns = new QuoteCache<WatchlistReturn>(
+    (item) => item.returnPercent !== null,
+    () => this.successCacheTtl(),
+  );
   private readonly quoteCache = new Map<
     string,
     { expires: number; quote: EastmoneyQuote | null }
@@ -88,6 +117,19 @@ export class StockPerformanceService {
   private readonly pendingQuotes = new Map<string, Promise<EastmoneyQuote | null>>();
   private active = 0;
   private readonly waiting: Array<() => void> = [];
+
+  invalidate(date?: string) {
+    this.cache.deleteByPrefix(date ? `${date}:` : undefined);
+    this.quoteCache.clear();
+  }
+
+  private successCacheTtl(): number {
+    const china = new Date(Date.now() + 8 * 60 * 60 * 1000);
+    const day = china.getUTCDay();
+    const clock = china.toISOString().slice(11, 16);
+    const isTradingWindow = day >= 1 && day <= 5 && clock >= '09:15' && clock <= '15:05';
+    return isTradingWindow ? TRADING_CACHE_MS : OFF_HOURS_CACHE_MS;
+  }
 
   async get(date: string, codes: string[]) {
     const parsed = new Date(`${date}T00:00:00Z`);
@@ -242,19 +284,29 @@ export class StockPerformanceService {
     if (toFetch.length) {
       const batchPromise = this.limited(() => this.fetchEastmoneyQuotes(toFetch));
       for (const code of toFetch) {
+        const previous = this.quoteCache.get(code)?.quote ?? null;
         const entryPromise = batchPromise
           .then((map) => {
-            const quote = map.get(code) ?? null;
+            const fetched = map.get(code) ?? null;
+            const hasValidQuote =
+              fetched !== null && fetched.price !== null && fetched.quoteTime !== null;
+            if (
+              !hasValidQuote &&
+              previous &&
+              previous.price !== null &&
+              previous.quoteTime !== null
+            ) {
+              this.quoteCache.set(code, { quote: previous, expires: Date.now() + STALE_RETRY_MS });
+              return previous;
+            }
             if (this.quoteCache.size >= 1000) {
               this.quoteCache.delete(this.quoteCache.keys().next().value!);
             }
-            const hasValidQuote =
-              quote !== null && quote.price !== null && quote.quoteTime !== null;
             this.quoteCache.set(code, {
-              quote,
-              expires: Date.now() + (hasValidQuote ? 30000 : 5000),
+              quote: fetched,
+              expires: Date.now() + (hasValidQuote ? this.successCacheTtl() : FAILURE_CACHE_MS),
             });
-            return quote;
+            return fetched;
           })
           .finally(() => this.pendingQuotes.delete(code));
         this.pendingQuotes.set(code, entryPromise);
@@ -358,15 +410,26 @@ export class StockPerformanceService {
         return item;
       }
       const baseline = bars[index];
+      const closedByClock = now.toISOString().slice(11, 16) >= '15:00';
       if (date !== today) {
         if (baseline.dayPercent !== null) {
           item.dayPercent = baseline.dayPercent;
           item.dayReason = null;
         } else item.dayReason = '缺少当日涨幅';
+      } else if (quote === null && closedByClock && baseline.dayPercent !== null) {
+        // 盘后实时报价接口偶发缺失时，直接用东财今日收盘日线 f59 兜底，避免返回“无当日报价”。
+        item.dayPercent = baseline.dayPercent;
+        item.dayReason = null;
       }
 
-      if (unclosed) item.sinceReason = '基准日未收盘';
-      else if (!quoteTime || !quoteDate || quoteDate < date || price === null)
+      if (unclosed) {
+        if (date === today && quote === null && closedByClock && item.dayPercent !== null) {
+          item.sincePercent = 0;
+          item.sinceReason = null;
+        } else {
+          item.sinceReason = '基准日未收盘';
+        }
+      } else if (!quoteTime || !quoteDate || quoteDate < date || price === null)
         item.sinceReason = '无有效最新报价';
       else {
         item.sincePercent = priceChangePercent(price, baseline.close);

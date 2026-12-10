@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, In, Repository } from 'typeorm';
@@ -16,6 +17,7 @@ import type { CreateScanDto } from './dto/create-scan.dto';
 import { firstRetainedScanDate, scanHistoryToday } from './scan-history-window';
 import { StockWatchlist, WatchlistStatus } from './entities/watchlist.entity';
 import { evaluateWatchlist } from './evaluate-watchlist';
+import { StockPerformanceService } from './stock-performance.service';
 
 type CurrentUser = Omit<User, 'password'>;
 
@@ -54,6 +56,8 @@ export class StockSignalsService implements OnModuleInit {
     private readonly scanner: SinaScannerService,
     @InjectRepository(StockWatchlist)
     private readonly watchRepo: Repository<StockWatchlist>,
+    @Optional()
+    private readonly performance?: StockPerformanceService,
   ) {}
 
   /**
@@ -91,6 +95,10 @@ export class StockSignalsService implements OnModuleInit {
     this.assertRetainedScanDate(date);
     if (this.isWeekend(date)) {
       throw new BadRequestException('周末没有交易数据，请选择交易日');
+    }
+
+    if (dto.refresh) {
+      this.performance?.invalidate(date);
     }
 
     if (dto.codes?.length) {
@@ -345,6 +353,9 @@ export class StockSignalsService implements OnModuleInit {
     }
     if (latest?.status === ScanRunStatus.DONE && !refresh) {
       return latest;
+    }
+    if (refresh) {
+      this.performance?.invalidate(date);
     }
     const run = await this.runRepo.save(this.runRepo.create({ queryDate: date, createdBy: null }));
     // 与 requestScan 同一姿势：异步执行不阻塞，兜底 catch 防未捕获 rejection
