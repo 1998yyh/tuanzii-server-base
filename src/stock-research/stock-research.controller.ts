@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -16,6 +17,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { AgentRuntimeControlService } from '../common/runtime/agent-runtime-control.service';
 import { User } from '../users/users.entity';
 import { SendMessageDto } from '../agents/dto/send-message.dto';
 import { QueryConversationsDto } from '../agents/dto/query-conversations.dto';
@@ -31,11 +33,13 @@ export class StockResearchController {
   constructor(
     private readonly research: StockResearchService,
     private readonly watches: ResearchWatchService,
+    @Optional() private readonly runtimeControl?: AgentRuntimeControlService,
   ) {}
   @Post('conversations')
   @ApiOperation({ summary: '新建AI复盘会话，冻结上下文和证据' })
   @ApiResponse({ status: 201, description: '创建成功' })
   create(@CurrentUser() user: Omit<User, 'password'>, @Body() dto: CreateResearchDto) {
+    this.runtimeControl?.assertWriteEnabled();
     return this.research.create(user.id, dto);
   }
   @Get('conversations')
@@ -65,6 +69,7 @@ export class StockResearchController {
   @ApiOperation({ summary: '删除本人复盘会话及关联上下文' })
   @ApiResponse({ status: 204, description: '删除成功' })
   remove(@CurrentUser() user: Omit<User, 'password'>, @Param('id', ParseUUIDPipe) id: string) {
+    this.runtimeControl?.assertWriteEnabled();
     return this.research.remove(user.id, id);
   }
   @Post('conversations/:id/messages')
@@ -76,7 +81,13 @@ export class StockResearchController {
     @Body() dto: SendMessageDto,
     @Res() res: Response,
   ) {
-    await this.research.prepare(user.id, id);
+    const releaseRun = this.runtimeControl?.enterStream();
+    try {
+      await this.research.prepare(user.id, id);
+    } catch (error) {
+      releaseRun?.();
+      throw error;
+    }
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -98,6 +109,7 @@ export class StockResearchController {
     } finally {
       res.removeListener('close', close);
       res.end();
+      releaseRun?.();
     }
   }
   @Get('watchlist')

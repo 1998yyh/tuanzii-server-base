@@ -1,4 +1,7 @@
 import { Module } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
+import { AgentRuntimeControlModule } from './common/runtime/agent-runtime-control.module';
+import { InternalAgentModule } from './internal-agent/internal-agent.module';
 import { LogsModule } from './logs/logs.module';
 import { StockMarketModule } from './stock-market/stock-market.module';
 import { StockScreeningModule } from './stock-screening/stock-screening.module';
@@ -46,6 +49,9 @@ import { XiaofeiyuDiaryModule } from './xiaofeiyu-diary/xiaofeiyu-diary.module';
       inject: [ConfigService],
     }),
 
+    // 定时任务基础设施留在 AppModule，保证 Base 非 Agent 的 @Cron 独立于 AgentsModule（ADR-009）
+    ScheduleModule.forRoot(),
+    AgentRuntimeControlModule,
     LogsModule,
     AuthModule,
     UsersModule,
@@ -65,6 +71,7 @@ import { XiaofeiyuDiaryModule } from './xiaofeiyu-diary/xiaofeiyu-diary.module';
     PromptsModule,
     AssetsModule,
     XiaofeiyuDiaryModule,
+    InternalAgentModule,
   ],
 })
 export class AppModule {}

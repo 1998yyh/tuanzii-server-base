@@ -39,5 +39,6 @@ import { BrowserSessionsModule } from './browser-sessions.module';
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy],
+  exports: [AuthService, JwtModule, BrowserSessionsModule],
 })
 export class AuthModule {}

@@ -6,6 +6,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -16,6 +17,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { User, UserRole } from '../users/users.entity';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { AgentRuntimeControlService } from '../common/runtime/agent-runtime-control.service';
 import { SkillsService } from './skills.service';
 import { CreateSkillDto } from './dto/create-skill.dto';
 import { UpdateSkillDto } from './dto/update-skill.dto';
@@ -25,7 +27,10 @@ import { UpdateSkillDto } from './dto/update-skill.dto';
 @UseGuards(JwtAuthGuard)
 @Controller('skills')
 export class SkillsController {
-  constructor(private readonly skillsService: SkillsService) {}
+  constructor(
+    private readonly skillsService: SkillsService,
+    @Optional() private readonly runtimeControl?: AgentRuntimeControlService,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -52,6 +57,7 @@ export class SkillsController {
   @ApiResponse({ status: 400, description: '参数非法（含未注册的内置工具名）' })
   @ApiResponse({ status: 409, description: '名称已存在' })
   async create(@CurrentUser() user: Omit<User, 'password'>, @Body() dto: CreateSkillDto) {
+    this.runtimeControl?.assertWriteEnabled();
     return this.skillsService.create(user, dto);
   }
 
@@ -71,6 +77,7 @@ export class SkillsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateSkillDto,
   ) {
+    this.runtimeControl?.assertWriteEnabled();
     return this.skillsService.update(user, id, dto);
   }
 
@@ -83,6 +90,7 @@ export class SkillsController {
     @CurrentUser() user: Omit<User, 'password'>,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {
+    this.runtimeControl?.assertWriteEnabled();
     return this.skillsService.remove(user, id);
   }
 }

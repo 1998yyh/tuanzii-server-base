@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -11,6 +11,7 @@ import { Message, MessageRole } from '../entities/message.entity';
 import { AgentExecutorService } from '../agent-executor.service';
 import { ToolRegistryService } from '../tools/tool-registry.service';
 import { ConversationExecutionLock } from '../utils/conversation-execution-lock';
+import { AgentRuntimeControlService } from '../../common/runtime/agent-runtime-control.service';
 
 /** 单轮最多处理的任务数（串行，防止一轮拖垮 cron） */
 const BATCH_SIZE = 5;
@@ -44,6 +45,7 @@ export class BackgroundTasksService implements OnModuleInit {
     private readonly agentExecutor: AgentExecutorService,
     private readonly toolRegistry: ToolRegistryService,
     private readonly executionLock: ConversationExecutionLock,
+    @Optional() private readonly runtimeControl?: AgentRuntimeControlService,
   ) {}
 
   /** 注册 Agent 作用域工具（func 闭包捕获 agentConfigId；会话 id 从 invoke config 读） */
@@ -78,6 +80,7 @@ export class BackgroundTasksService implements OnModuleInit {
     conversationId: string,
     input: string,
   ): Promise<{ success: true; taskId: string }> {
+    this.runtimeControl?.assertWriteEnabled();
     const task = await this.taskRepo.save(
       this.taskRepo.create({
         agentConfigId,
@@ -104,6 +107,13 @@ export class BackgroundTasksService implements OnModuleInit {
   @Cron(CronExpression.EVERY_10_SECONDS)
   async pollPendingTasks(): Promise<void> {
     if (this.polling) return;
+    if (
+      this.runtimeControl &&
+      (!this.runtimeControl.isBackgroundWorkerEnabled() ||
+        !this.runtimeControl.isExecutionEnabled())
+    ) {
+      return;
+    }
     this.polling = true;
     try {
       const tasks = await this.taskRepo.find({
@@ -126,12 +136,22 @@ export class BackgroundTasksService implements OnModuleInit {
    * 全部新增消息写回来源会话 → 置终态。
    */
   private async runOne(task: BackgroundTask): Promise<void> {
+    let releaseRun: (() => void) | undefined;
+    if (this.runtimeControl) {
+      const token = this.runtimeControl.tryEnterBackgroundTask();
+      if (!token) return;
+      releaseRun = token;
+    }
+
     // 原子认领：并发 poller（理论上单实例不会，防御重入间隙）只有一个能成功
     const claim = await this.taskRepo.update(
       { id: task.id, status: BackgroundTaskStatus.PENDING },
       { status: BackgroundTaskStatus.RUNNING },
     );
-    if (!claim.affected) return;
+    if (!claim.affected) {
+      releaseRun?.();
+      return;
+    }
 
     const release = await this.executionLock.acquire(task.conversationId);
     try {
@@ -171,6 +191,7 @@ export class BackgroundTasksService implements OnModuleInit {
       this.logger.warn(`后台任务 ${task.id} 失败: ${(e as Error).message}`);
     } finally {
       release();
+      releaseRun?.();
     }
   }
 }

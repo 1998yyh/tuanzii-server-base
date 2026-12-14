@@ -2,8 +2,9 @@ import { Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { MediaModule } from '../media/media.module';
 import { CanvasModule } from '../canvas/canvas.module';
-import { encryptionKeyProvider } from '../agents/utils/encryption-key.provider';
+import { encryptionKeyProvider } from '../common/providers/encryption-key.provider';
 import { AgentConfig } from '../agents/entities/agent-config.entity';
+import { AgentChannelReference } from '../internal-agent/entities/agent-channel-reference.entity';
 import { AiChannel } from './entities/ai-channel.entity';
 import { GenerationTask } from './entities/generation-task.entity';
 import { AiChannelsController } from './ai-channels.controller';
@@ -15,7 +16,7 @@ import { GenerationPollerService } from './generation-poller.service';
 // 依赖方向：ai-generation → canvas（canvas 不反向依赖，无环）
 @Module({
   imports: [
-    TypeOrmModule.forFeature([AiChannel, GenerationTask, AgentConfig]),
+    TypeOrmModule.forFeature([AiChannel, GenerationTask, AgentConfig, AgentChannelReference]),
     MediaModule,
     CanvasModule,
   ],

@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { ScheduleModule } from '@nestjs/schedule';
+import { BusinessToolHandlersModule } from '../internal-agent/business-tool-handlers.module';
 import { AgentConfig } from './entities/agent-config.entity';
 import { Conversation } from './entities/conversation.entity';
 import { Message } from './entities/message.entity';
@@ -32,7 +32,6 @@ import { AssetsModule } from '../assets/assets.module';
 
 @Module({
   imports: [
-    ScheduleModule.forRoot(),
     TypeOrmModule.forFeature([
       AgentConfig,
       Conversation,
@@ -45,6 +44,7 @@ import { AssetsModule } from '../assets/assets.module';
     McpServersModule,
     SkillsModule,
     DailyReportsModule,
+    BusinessToolHandlersModule,
     // 画布工具依赖：canvas/ai-generation/prompts/assets（依赖方向 agents → 各模块，无环）
     CanvasModule,
     AiGenerationModule,

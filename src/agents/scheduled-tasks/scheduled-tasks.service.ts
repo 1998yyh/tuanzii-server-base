@@ -5,6 +5,7 @@ import {
   Logger,
   OnApplicationBootstrap,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 // @nestjs/schedule v6 不再 re-export CronJob，需从 cron 包直接导入
 import { SchedulerRegistry } from '@nestjs/schedule';
@@ -22,6 +23,7 @@ import { AgentExecutorService } from '../agent-executor.service';
 import { ToolRegistryService } from '../tools/tool-registry.service';
 import { DailyReportsService } from '../../daily-reports/daily-reports.service';
 import { DailyReportType } from '../../daily-reports/daily-reports.entity';
+import { AgentRuntimeControlService } from '../../common/runtime/agent-runtime-control.service';
 
 /** 调度与「今天」日期统一按上海时区 */
 const TZ = 'Asia/Shanghai';
@@ -59,6 +61,7 @@ export class ScheduledTasksService implements OnModuleInit, OnApplicationBootstr
     private readonly agentExecutor: AgentExecutorService,
     private readonly dailyReportsService: DailyReportsService,
     private readonly toolRegistry: ToolRegistryService,
+    @Optional() private readonly runtimeControl?: AgentRuntimeControlService,
   ) {}
 
   /** 注册 4 个 Agent 作用域工具（func 闭包捕获 agentConfigId） */
@@ -127,6 +130,10 @@ export class ScheduledTasksService implements OnModuleInit, OnApplicationBootstr
 
   /** 应用重启后恢复全部活跃任务；停机期间错过的触发不补跑（避免启动雪崩） */
   async onApplicationBootstrap() {
+    if (this.runtimeControl && !this.runtimeControl.isSchedulerEnabled()) {
+      this.logger.log('AGENT_SCHEDULER_ENABLED=false，跳过恢复定时任务');
+      return;
+    }
     const activeTasks = await this.taskRepo.find({ where: { isActive: true } });
     for (const task of activeTasks) {
       this.registerCronJob(task);
@@ -138,6 +145,7 @@ export class ScheduledTasksService implements OnModuleInit, OnApplicationBootstr
     agentConfigId: string,
     params: { cronExpression: string; reportType: string; description: string },
   ): Promise<{ success: true; taskId: string; nextRunAt: string }> {
+    this.runtimeControl?.assertWriteEnabled();
     this.assertValidCron(params.cronExpression);
     const reportType = this.assertReportType(params.reportType);
     if (!params.description?.trim()) {
@@ -185,6 +193,7 @@ export class ScheduledTasksService implements OnModuleInit, OnApplicationBootstr
   }
 
   async deleteTask(agentConfigId: string, taskId: string): Promise<{ success: true }> {
+    this.runtimeControl?.assertWriteEnabled();
     const task = await this.taskRepo.findOne({ where: { id: taskId, agentConfigId } });
     if (!task) {
       throw new BadRequestException('任务不存在或无权限删除');
@@ -236,55 +245,69 @@ export class ScheduledTasksService implements OnModuleInit, OnApplicationBootstr
    * 任何异常只记录日志（会话照常归档），不影响下次调度。
    */
   async runTask(taskId: string): Promise<void> {
-    const task = await this.taskRepo.findOne({ where: { id: taskId } });
-    if (!task || !task.isActive) return;
-
-    const agentConfig = await this.agentRepo.findOne({ where: { id: task.agentConfigId } });
-    if (!agentConfig || !agentConfig.isActive) {
-      this.logger.warn(`定时任务 ${taskId} 的 Agent 不存在或已停用，跳过执行`);
-      return;
+    let releaseRun: (() => void) | undefined;
+    if (this.runtimeControl) {
+      const token = this.runtimeControl.tryEnterScheduledRun();
+      if (!token) {
+        this.logger.log(`调度/执行开关关闭，跳过定时任务 ${taskId} 触发`);
+        return;
+      }
+      releaseRun = token;
     }
 
-    const today = this.todayInShanghai();
-    const conversation = await this.conversationRepo.save(
-      this.conversationRepo.create({
-        agentConfigId: agentConfig.id,
-        title: `[Auto] ${REPORT_TYPE_LABEL[task.reportType]} ${today}`,
-        status: ConversationStatus.ACTIVE,
-      }),
-    );
-
     try {
-      const triggerMessage =
-        `今天是 ${today}。请完成以下工作：${task.description}。` +
-        `完成后务必调用 write_daily_report 工具，把结果保存为 ${task.reportType} 类型、日期为 ${today} 的日报。`;
-      await this.messageRepo.save(
-        this.messageRepo.create({
-          conversationId: conversation.id,
-          role: MessageRole.USER,
-          content: triggerMessage,
+      const task = await this.taskRepo.findOne({ where: { id: taskId } });
+      if (!task || !task.isActive) return;
+
+      const agentConfig = await this.agentRepo.findOne({ where: { id: task.agentConfigId } });
+      if (!agentConfig || !agentConfig.isActive) {
+        this.logger.warn(`定时任务 ${taskId} 的 Agent 不存在或已停用，跳过执行`);
+        return;
+      }
+
+      const today = this.todayInShanghai();
+      const conversation = await this.conversationRepo.save(
+        this.conversationRepo.create({
+          agentConfigId: agentConfig.id,
+          title: `[Auto] ${REPORT_TYPE_LABEL[task.reportType]} ${today}`,
+          status: ConversationStatus.ACTIVE,
         }),
       );
 
-      const newMessages = await this.agentExecutor.runBatch(agentConfig, triggerMessage, {
-        threadId: conversation.id,
-      });
-      if (newMessages.length) {
+      try {
+        const triggerMessage =
+          `今天是 ${today}。请完成以下工作：${task.description}。` +
+          `完成后务必调用 write_daily_report 工具，把结果保存为 ${task.reportType} 类型、日期为 ${today} 的日报。`;
         await this.messageRepo.save(
-          newMessages.map((m) =>
-            this.messageRepo.create({ conversationId: conversation.id, ...m }),
-          ),
+          this.messageRepo.create({
+            conversationId: conversation.id,
+            role: MessageRole.USER,
+            content: triggerMessage,
+          }),
         );
+
+        const newMessages = await this.agentExecutor.runBatch(agentConfig, triggerMessage, {
+          threadId: conversation.id,
+        });
+        if (newMessages.length) {
+          await this.messageRepo.save(
+            newMessages.map((m) =>
+              this.messageRepo.create({ conversationId: conversation.id, ...m }),
+            ),
+          );
+        }
+        await this.taskRepo.update(taskId, { lastRunAt: new Date() });
+        this.logger.log(`定时任务 ${taskId}（${REPORT_TYPE_LABEL[task.reportType]}）执行完成`);
+      } catch (e) {
+        this.logger.error(`定时任务 ${taskId} 执行失败: ${(e as Error).message}`);
+      } finally {
+        // 定时任务产生的会话自动归档，不干扰用户主动创建的会话列表
+        await this.conversationRepo.update(conversation.id, {
+          status: ConversationStatus.ARCHIVED,
+        });
       }
-      await this.taskRepo.update(taskId, { lastRunAt: new Date() });
-      this.logger.log(`定时任务 ${taskId}（${REPORT_TYPE_LABEL[task.reportType]}）执行完成`);
-    } catch (e) {
-      this.logger.error(`定时任务 ${taskId} 执行失败: ${(e as Error).message}`);
     } finally {
-      // 定时任务产生的会话自动归档，不干扰用户主动创建的会话列表
-      await this.conversationRepo.update(conversation.id, {
-        status: ConversationStatus.ARCHIVED,
-      });
+      releaseRun?.();
     }
   }
 

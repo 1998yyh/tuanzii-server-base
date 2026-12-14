@@ -6,6 +6,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -18,6 +19,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { User, UserRole } from '../users/users.entity';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { AgentRuntimeControlService } from '../common/runtime/agent-runtime-control.service';
 import { AgentsService } from './agents.service';
 import { CreateAgentDto } from './dto/create-agent.dto';
 import { UpdateAgentDto } from './dto/update-agent.dto';
@@ -31,7 +33,10 @@ import { UpdateAgentSkillsDto } from './dto/update-agent-skills.dto';
 @UseGuards(JwtAuthGuard)
 @Controller('agents')
 export class AgentsController {
-  constructor(private readonly agentsService: AgentsService) {}
+  constructor(
+    private readonly agentsService: AgentsService,
+    @Optional() private readonly runtimeControl?: AgentRuntimeControlService,
+  ) {}
 
   @Post()
   @ApiOperation({ summary: '创建 Agent' })
@@ -41,6 +46,7 @@ export class AgentsController {
     @CurrentUser() user: Omit<User, 'password'>,
     @Body() dto: CreateAgentDto,
   ): Promise<AgentResponseDto> {
+    this.runtimeControl?.assertWriteEnabled();
     return this.agentsService.create(user, dto);
   }
 
@@ -89,6 +95,7 @@ export class AgentsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateAgentDto,
   ): Promise<AgentResponseDto> {
+    this.runtimeControl?.assertWriteEnabled();
     return this.agentsService.update(user, id, dto);
   }
 
@@ -104,6 +111,7 @@ export class AgentsController {
     @CurrentUser() user: Omit<User, 'password'>,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {
+    this.runtimeControl?.assertWriteEnabled();
     return this.agentsService.remove(user.id, id);
   }
 
@@ -131,6 +139,7 @@ export class AgentsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateAgentMcpServersDto,
   ) {
+    this.runtimeControl?.assertWriteEnabled();
     return this.agentsService.updateMcpServers(user, id, dto.mcpServerIds);
   }
 
@@ -154,6 +163,7 @@ export class AgentsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateAgentSkillsDto,
   ) {
+    this.runtimeControl?.assertWriteEnabled();
     return this.agentsService.updateSkills(user, id, dto.skillIds);
   }
 }

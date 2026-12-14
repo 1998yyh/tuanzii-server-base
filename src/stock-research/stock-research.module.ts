@@ -17,6 +17,7 @@ import { StockResearchController } from './stock-research.controller';
     TypeOrmModule.forFeature([ResearchConversation, ResearchWatch]),
   ],
   providers: [StockResearchService, ResearchWatchService, ResearchEvidenceService],
+  exports: [ResearchEvidenceService],
   controllers: [StockResearchController],
 })
 export class StockResearchModule {}

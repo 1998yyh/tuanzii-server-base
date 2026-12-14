@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -21,6 +22,7 @@ import { logContext } from '../logs/file-logger';
 import { User } from '../users/users.entity';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { AgentRuntimeControlService } from '../common/runtime/agent-runtime-control.service';
 import { ConversationsService } from './conversations.service';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import { QueryConversationsDto } from './dto/query-conversations.dto';
@@ -34,7 +36,10 @@ import { classifyStreamError } from './utils/stream-error';
 export class ConversationsController {
   private readonly logger = new Logger(ConversationsController.name);
 
-  constructor(private readonly conversationsService: ConversationsService) {}
+  constructor(
+    private readonly conversationsService: ConversationsService,
+    @Optional() private readonly runtimeControl?: AgentRuntimeControlService,
+  ) {}
 
   @Post('agents/:agentId/conversations')
   @ApiOperation({ summary: '创建新会话' })
@@ -46,6 +51,7 @@ export class ConversationsController {
     @Param('agentId', ParseUUIDPipe) agentId: string,
     @Body() dto: CreateConversationDto,
   ) {
+    this.runtimeControl?.assertWriteEnabled();
     return this.conversationsService.createConversation(user.id, agentId, dto);
   }
 
@@ -80,9 +86,16 @@ export class ConversationsController {
     @Res() res: Response,
   ): Promise<void> {
     if (stream === 'true') {
-      // SSE 模式：先同步校验（抛错走正常 JSON 错误响应），通过后才发响应头。
-      // NestJS @Sse() 仅支持 GET，POST 流式需手动设响应头
-      const conversation = await this.conversationsService.prepareStream(user.id, id);
+      const releaseRun = this.runtimeControl?.enterStream();
+      let conversation;
+      try {
+        // SSE 模式：先同步校验（抛错走正常 JSON 错误响应），通过后才发响应头。
+        // NestJS @Sse() 仅支持 GET，POST 流式需手动设响应头
+        conversation = await this.conversationsService.prepareStream(user.id, id);
+      } catch (e) {
+        releaseRun?.();
+        throw e;
+      }
 
       const startedAt = Date.now();
       const runFields = {
@@ -164,13 +177,19 @@ export class ConversationsController {
           });
         res.removeListener('close', onClose);
         res.end();
+        releaseRun?.();
       }
       return;
     }
 
     // 同步模式
-    const result = await this.conversationsService.sendMessage(user.id, id, dto.content);
-    res.status(HttpStatus.CREATED).json(result);
+    const releaseSync = this.runtimeControl?.enterSyncRun();
+    try {
+      const result = await this.conversationsService.sendMessage(user.id, id, dto.content);
+      res.status(HttpStatus.CREATED).json(result);
+    } finally {
+      releaseSync?.();
+    }
   }
 
   @Get('conversations/:id/messages')
@@ -194,6 +213,7 @@ export class ConversationsController {
     @CurrentUser() user: Omit<User, 'password'>,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {
+    this.runtimeControl?.assertWriteEnabled();
     return this.conversationsService.removeConversation(user.id, id);
   }
 }

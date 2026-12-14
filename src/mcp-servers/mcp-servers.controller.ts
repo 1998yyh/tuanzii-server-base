@@ -6,6 +6,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -17,6 +18,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagg
 import { User, UserRole } from '../users/users.entity';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
+import { AgentRuntimeControlService } from '../common/runtime/agent-runtime-control.service';
 import { McpServersService } from './mcp-servers.service';
 import { CreateMcpServerDto } from './dto/create-mcp-server.dto';
 import { UpdateMcpServerDto } from './dto/update-mcp-server.dto';
@@ -27,7 +29,10 @@ import { QueryMcpServerDto } from './dto/query-mcp-server.dto';
 @UseGuards(JwtAuthGuard)
 @Controller('mcp-servers')
 export class McpServersController {
-  constructor(private readonly mcpServersService: McpServersService) {}
+  constructor(
+    private readonly mcpServersService: McpServersService,
+    @Optional() private readonly runtimeControl?: AgentRuntimeControlService,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -57,6 +62,7 @@ export class McpServersController {
   @ApiResponse({ status: 403, description: '非管理员创建 stdio 类型' })
   @ApiResponse({ status: 409, description: '名称已存在' })
   async create(@CurrentUser() user: Omit<User, 'password'>, @Body() dto: CreateMcpServerDto) {
+    this.runtimeControl?.assertWriteEnabled();
     return this.mcpServersService.create(user, dto);
   }
 
@@ -73,6 +79,7 @@ export class McpServersController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateMcpServerDto,
   ) {
+    this.runtimeControl?.assertWriteEnabled();
     return this.mcpServersService.update(user, id, dto);
   }
 
@@ -88,6 +95,7 @@ export class McpServersController {
     @CurrentUser() user: Omit<User, 'password'>,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {
+    this.runtimeControl?.assertWriteEnabled();
     return this.mcpServersService.remove(user, id);
   }
 }

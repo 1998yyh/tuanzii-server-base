@@ -4,12 +4,15 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { User } from '../users/users.entity';
-import { AGENT_ENCRYPTION_KEY } from '../agents/utils/encryption-key.provider';
+import { AGENT_ENCRYPTION_KEY } from '../common/providers/encryption-key.provider';
+import { AgentRuntimeControlService } from '../common/runtime/agent-runtime-control.service';
 import { AgentConfig } from '../agents/entities/agent-config.entity';
+import { AgentChannelReference } from '../internal-agent/entities/agent-channel-reference.entity';
 import { decrypt, encrypt, maskApiKey } from '../common/utils/crypto.util';
 import {
   AiChannel,
@@ -48,6 +51,13 @@ export class AiChannelsService {
     private readonly agentRepo: Repository<AgentConfig>,
     @Inject(AGENT_ENCRYPTION_KEY)
     private readonly encryptionKey: string,
+    @Optional()
+    @InjectRepository(AgentChannelReference)
+    private readonly channelRefRepo?: Repository<AgentChannelReference>,
+    @Optional()
+    private readonly dataSource?: DataSource,
+    @Optional()
+    private readonly runtimeControl?: AgentRuntimeControlService,
   ) {}
 
   /** 支持「对话」用途的协议格式：chat 走 LangChain ChatModel，仅这两类有对应实现 */
@@ -124,19 +134,82 @@ export class AiChannelsService {
   }
 
   async remove(user: CurrentUser, id: string): Promise<void> {
-    const channel = await this.findOwned(id, user.id);
-    // 有启用中的 Agent 引用时禁止删除（DB 层还有 FK RESTRICT 兜底，这里是友好报错 + 引用者清单）
-    const referencingAgents = await this.agentRepo.find({
-      where: { channelId: id, isActive: true },
-      select: ['id', 'name'],
-    });
-    if (referencingAgents.length > 0) {
-      throw new BadRequestException({
-        message: `该渠道正被 ${referencingAgents.length} 个 Agent 引用，请先修改或删除相关 Agent`,
-        referencingAgents: referencingAgents.map((a) => ({ id: a.id, name: a.name })),
+    this.runtimeControl?.assertChannelDeleteAllowed();
+
+    const exec = async (manager?: EntityManager) => {
+      const chRepo = manager ? manager.getRepository(AiChannel) : this.channelRepo;
+      const agRepo = manager ? manager.getRepository(AgentConfig) : this.agentRepo;
+      const refRepo = manager ? manager.getRepository(AgentChannelReference) : this.channelRefRepo;
+
+      const channel = manager
+        ? await chRepo.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } })
+        : await chRepo.findOne({ where: { id } });
+      if (!channel) {
+        throw new NotFoundException(`AI 渠道 #${id} 不存在`);
+      }
+      if (channel.userId !== user.id) {
+        throw new ForbiddenException('只能操作自己的 AI 渠道');
+      }
+
+      // 兼容旧 AgentConfig 与新 agent_channel_references 双重引用保护（ADR-009 / ADR-012）
+      const referencingMap = new Map<string, { id: string; name: string }>();
+
+      const legacyAgents = await agRepo.find({
+        where: { channelId: id, isActive: true },
+        select: ['id', 'name'],
       });
+      for (const a of legacyAgents) {
+        referencingMap.set(a.id, { id: a.id, name: a.name });
+      }
+
+      if (refRepo) {
+        const refs = await refRepo.find({
+          where: { channelId: id },
+          select: ['agentConfigId', 'agentName'],
+        });
+        for (const r of refs) {
+          if (!referencingMap.has(r.agentConfigId)) {
+            referencingMap.set(r.agentConfigId, {
+              id: r.agentConfigId,
+              name: r.agentName || `Agent(${r.agentConfigId.slice(0, 8)})`,
+            });
+          }
+        }
+      }
+
+      const referencingAgents = [...referencingMap.values()];
+      if (referencingAgents.length > 0) {
+        throw new BadRequestException({
+          message: `该渠道正被 ${referencingAgents.length} 个 Agent 引用，请先修改或删除相关 Agent`,
+          referencingAgents,
+        });
+      }
+
+      try {
+        await chRepo.remove(channel);
+      } catch (error) {
+        const code =
+          (error as { code?: string; driverError?: { code?: string; errno?: number } })?.code ??
+          (error as { driverError?: { code?: string } })?.driverError?.code;
+        const errno =
+          (error as { errno?: number; driverError?: { errno?: number } })?.errno ??
+          (error as { driverError?: { errno?: number } })?.driverError?.errno;
+        if (code === 'ER_ROW_IS_REFERENCED_2' || errno === 1451) {
+          throw new BadRequestException({
+            message:
+              '该渠道仍被历史或迁移观察期 Agent 归档记录引用，当前暂不允许删除（请等待历史清理完成后重试）',
+            referencingAgents: [],
+          });
+        }
+        throw error;
+      }
+    };
+
+    if (this.dataSource) {
+      await this.dataSource.transaction((manager) => exec(manager));
+      return;
     }
-    await this.channelRepo.remove(channel);
+    await exec();
   }
 
   /** 执行用：解密后的渠道实体（apiKey 只活在调用方栈帧） */

@@ -7,6 +7,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -16,6 +17,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { AgentRuntimeControlService } from '../../common/runtime/agent-runtime-control.service';
 import { User, UserRole } from '../../users/users.entity';
 import { SkillImportService } from './skill-import.service';
 import { ImportSkillDto, PreviewSkillDto } from './skill-import.dto';
@@ -25,7 +27,10 @@ import { SKILL_MARKET } from './skill-market';
 @UseGuards(JwtAuthGuard)
 @Controller('skills')
 export class SkillImportController {
-  constructor(private readonly imports: SkillImportService) {}
+  constructor(
+    private readonly imports: SkillImportService,
+    @Optional() private readonly runtimeControl?: AgentRuntimeControlService,
+  ) {}
   @Get('market')
   @ApiOperation({ summary: '精选技能市场来源，不虚构下载量或评分' })
   market(@CurrentUser() user: Omit<User, 'password'>) {
@@ -54,6 +59,7 @@ export class SkillImportController {
   @Post('imports')
   @ApiOperation({ summary: '确认导入当前管理员已预览的不可变版本快照' })
   import(@CurrentUser() user: Omit<User, 'password'>, @Body() dto: ImportSkillDto) {
+    this.runtimeControl?.assertWriteEnabled();
     return this.imports.import(user, dto);
   }
   @Delete('imports/:id')
