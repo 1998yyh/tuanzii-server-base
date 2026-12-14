@@ -1,0 +1,2417 @@
+{
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2026-12-14",
+  "sourceCommit": "df39c5df71d64ea6485ea4480075e95fcbd2ec7e",
+  "isolatedMysqlChecked": false,
+  "isolatedMysqlReason": "本机未安装 mysql CLI 或 Docker（which mysql / docker 及 /opt/homebrew/bin、/usr/local/bin、Docker.app 均不存在），且 Gate 0 严禁连接生产数据库；本清单基于 TypeORM Entity 源码静态 AST 提取并交叉核对 docs/plans/*.sql，真实生产 SHOW CREATE TABLE 校验待维护者在 Gate 5 前提供脱敏导出。",
+  "sqlMigrationFiles": [
+    "docs/plans/2026-08-06-phase1-media-ai-generation.sql",
+    "docs/plans/2026-08-06-phase2-canvas.sql",
+    "docs/plans/2026-08-07-phase4-prompts.sql",
+    "docs/plans/2026-08-07-phase5-assets.sql",
+    "docs/plans/2026-08-15-code-review-agents-indexes.sql",
+    "docs/plans/2026-08-15-code-review-prompts-ai-generation.sql",
+    "docs/plans/2026-08-21-background-tasks-and-is-error.sql",
+    "docs/plans/2026-08-25-stock-watchlist.sql",
+    "docs/plans/2026-09-09-internal-prompt-library.sql",
+    "docs/plans/2026-09-12-generation-task-source.sql",
+    "docs/plans/2026-09-12-stock-alerts.sql",
+    "docs/plans/2026-09-12-stock-market-screening.sql",
+    "docs/plans/2026-09-12-stock-research.sql",
+    "docs/plans/2026-09-12-stock-strategies.sql",
+    "docs/plans/2026-10-28-xiaofeiyu-diary.sql",
+    "docs/plans/2026-11-04-browser-sessions.sql",
+    "docs/plans/2026-11-05-skill-package-import.sql",
+    "docs/plans/2026-12-04-agent-soft-delete.sql"
+  ],
+  "summary": {
+    "migratedAgentTablesCount": 13,
+    "coreBaseTablesCount": 12,
+    "autoIncrementTablesInMigratedScope": [
+      {
+        "table": "agent_checkpoint_writes",
+        "columns": [
+          "id"
+        ]
+      },
+      {
+        "table": "agent_checkpoints",
+        "columns": [
+          "id"
+        ]
+      },
+      {
+        "table": "messages",
+        "columns": [
+          "seq"
+        ]
+      }
+    ],
+    "softDeleteTablesInMigratedScope": [
+      {
+        "table": "agent_configs",
+        "column": "deleted_at"
+      }
+    ],
+    "crossSchemaForeignKeysToRemoveInAgent": [
+      {
+        "table": "agent_configs",
+        "column": "user_id",
+        "referencedTable": "users",
+        "onDelete": "CASCADE",
+        "migrationAction": "移除物理 FK 与 ManyToOne(User)，保留 user_id 标量列，通过 IdentityClient 校验"
+      },
+      {
+        "table": "agent_configs",
+        "column": "channel_id",
+        "referencedTable": "ai_channels",
+        "onDelete": "RESTRICT",
+        "migrationAction": "移除物理 FK 与 ManyToOne(AiChannel)，保留 channel_id 标量列，通过 Base agent_channel_references 表 + ChannelClient 保护"
+      },
+      {
+        "table": "mcp_servers",
+        "column": "created_by",
+        "referencedTable": "users",
+        "onDelete": "CASCADE",
+        "migrationAction": "移除物理 FK 与 ManyToOne(User)，保留 created_by 标量列，通过 IdentityClient 校验"
+      },
+      {
+        "table": "skills",
+        "column": "created_by",
+        "referencedTable": "users",
+        "onDelete": "CASCADE",
+        "migrationAction": "移除物理 FK 与 ManyToOne(User)，保留 created_by 标量列，通过 IdentityClient 校验"
+      }
+    ]
+  },
+  "tables": [
+    {
+      "tableName": "agent_checkpoint_writes",
+      "entityClass": "AgentCheckpointWrite",
+      "file": "src/agents/entities/agent-checkpoint-write.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "int",
+          "nullable": false,
+          "autoIncrement": true
+        },
+        {
+          "property": "threadId",
+          "column": "thread_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "checkpointNs",
+          "column": "checkpoint_ns",
+          "type": "varchar",
+          "length": 255,
+          "nullable": false,
+          "default": ""
+        },
+        {
+          "property": "checkpointId",
+          "column": "checkpoint_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "taskId",
+          "column": "task_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "idx",
+          "column": "idx",
+          "type": "int",
+          "nullable": false
+        },
+        {
+          "property": "channel",
+          "column": "channel",
+          "type": "varchar",
+          "length": 255,
+          "nullable": false
+        },
+        {
+          "property": "value",
+          "column": "value",
+          "type": "mediumtext",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [
+        {
+          "name": null,
+          "columns": [
+            "threadId",
+            "checkpointNs",
+            "checkpointId",
+            "taskId",
+            "idx"
+          ]
+        }
+      ],
+      "indexes": [],
+      "foreignKeys": [],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": [
+        "id"
+      ]
+    },
+    {
+      "tableName": "agent_checkpoints",
+      "entityClass": "AgentCheckpoint",
+      "file": "src/agents/entities/agent-checkpoint.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "int",
+          "nullable": false,
+          "autoIncrement": true
+        },
+        {
+          "property": "threadId",
+          "column": "thread_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "checkpointNs",
+          "column": "checkpoint_ns",
+          "type": "varchar",
+          "length": 255,
+          "nullable": false,
+          "default": ""
+        },
+        {
+          "property": "checkpointId",
+          "column": "checkpoint_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "parentCheckpointId",
+          "column": "parent_checkpoint_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": true
+        },
+        {
+          "property": "checkpoint",
+          "column": "checkpoint",
+          "type": "mediumtext",
+          "nullable": false
+        },
+        {
+          "property": "checkpointMetadata",
+          "column": "checkpoint_metadata",
+          "type": "mediumtext",
+          "nullable": true
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [
+        {
+          "name": null,
+          "columns": [
+            "threadId",
+            "checkpointNs",
+            "checkpointId"
+          ]
+        }
+      ],
+      "indexes": [],
+      "foreignKeys": [],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": [
+        "id"
+      ]
+    },
+    {
+      "tableName": "agent_config_mcp_servers",
+      "entityClass": "AgentConfig.mcpServers (JoinTable)",
+      "file": "src/agents/entities/agent-config.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": true,
+      "columns": [
+        {
+          "property": "agent_config_id",
+          "column": "agent_config_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "mcp_server_id",
+          "column": "mcp_server_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "agent_config_id",
+        "mcp_server_id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "agent_config_id"
+          ],
+          "unique": false
+        },
+        {
+          "name": null,
+          "columns": [
+            "mcp_server_id"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "column": "agent_config_id",
+          "referencedEntity": "AgentConfig",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE"
+        },
+        {
+          "column": "mcp_server_id",
+          "referencedEntity": "McpServer",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "agent_config_skills",
+      "entityClass": "AgentConfig.skills (JoinTable)",
+      "file": "src/agents/entities/agent-config.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": true,
+      "columns": [
+        {
+          "property": "agent_config_id",
+          "column": "agent_config_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "skill_id",
+          "column": "skill_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "agent_config_id",
+        "skill_id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "agent_config_id"
+          ],
+          "unique": false
+        },
+        {
+          "name": null,
+          "columns": [
+            "skill_id"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "column": "agent_config_id",
+          "referencedEntity": "AgentConfig",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE"
+        },
+        {
+          "column": "skill_id",
+          "referencedEntity": "Skill",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "agent_configs",
+      "entityClass": "AgentConfig",
+      "file": "src/agents/entities/agent-config.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "userId",
+          "column": "user_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "name",
+          "column": "name",
+          "type": "varchar",
+          "length": 100,
+          "nullable": false
+        },
+        {
+          "property": "description",
+          "column": "description",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "property": "channelId",
+          "column": "channel_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "modelName",
+          "column": "model_name",
+          "type": "varchar",
+          "length": 100,
+          "nullable": false
+        },
+        {
+          "property": "systemPrompt",
+          "column": "system_prompt",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "property": "maxTokens",
+          "column": "max_tokens",
+          "type": "int",
+          "nullable": false,
+          "default": 4096
+        },
+        {
+          "property": "maxIterations",
+          "column": "max_iterations",
+          "type": "int",
+          "nullable": false,
+          "default": 10
+        },
+        {
+          "property": "legacyMcpServers",
+          "column": "mcp_servers",
+          "type": "json",
+          "nullable": true
+        },
+        {
+          "property": "enabledTools",
+          "column": "enabled_tools",
+          "type": "json",
+          "nullable": true
+        },
+        {
+          "property": "isActive",
+          "column": "is_active",
+          "type": "tinyint(1)",
+          "nullable": false,
+          "default": true
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "deletedAt",
+          "column": "deleted_at",
+          "type": "datetime(6)",
+          "nullable": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "property": "user",
+          "column": "user_id",
+          "referencedEntity": "User",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        },
+        {
+          "property": "channel",
+          "column": "channel_id",
+          "referencedEntity": "AiChannel",
+          "referencedColumn": "id",
+          "onDelete": "RESTRICT",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": "deleted_at",
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "agent_scheduled_tasks",
+      "entityClass": "ScheduledTask",
+      "file": "src/agents/scheduled-tasks/scheduled-task.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "agentConfigId",
+          "column": "agent_config_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "reportType",
+          "column": "report_type",
+          "type": "enum",
+          "enum": "DailyReportType",
+          "nullable": false
+        },
+        {
+          "property": "cronExpression",
+          "column": "cron_expression",
+          "type": "varchar",
+          "length": 100,
+          "nullable": false
+        },
+        {
+          "property": "description",
+          "column": "description",
+          "type": "varchar",
+          "length": 255,
+          "nullable": false
+        },
+        {
+          "property": "isActive",
+          "column": "is_active",
+          "type": "tinyint(1)",
+          "nullable": false,
+          "default": true
+        },
+        {
+          "property": "lastRunAt",
+          "column": "last_run_at",
+          "type": "datetime",
+          "nullable": true
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "agentConfigId",
+            "isActive"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "property": "agentConfig",
+          "column": "agent_config_id",
+          "referencedEntity": "AgentConfig",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "background_tasks",
+      "entityClass": "BackgroundTask",
+      "file": "src/agents/background-tasks/background-task.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "conversationId",
+          "column": "conversation_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "agentConfigId",
+          "column": "agent_config_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "status",
+          "column": "status",
+          "type": "enum",
+          "enum": "BackgroundTaskStatus",
+          "nullable": false,
+          "default": "BackgroundTaskStatus.PENDING"
+        },
+        {
+          "property": "input",
+          "column": "input",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "property": "resultMessageId",
+          "column": "result_message_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": true
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "finishedAt",
+          "column": "finished_at",
+          "type": "datetime",
+          "nullable": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "conversationId",
+            "status"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "property": "conversation",
+          "column": "conversation_id",
+          "referencedEntity": "Conversation",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "conversations",
+      "entityClass": "Conversation",
+      "file": "src/agents/entities/conversation.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "agentConfigId",
+          "column": "agent_config_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "title",
+          "column": "title",
+          "type": "varchar",
+          "length": 255,
+          "nullable": true
+        },
+        {
+          "property": "status",
+          "column": "status",
+          "type": "enum",
+          "enum": "ConversationStatus",
+          "nullable": false,
+          "default": "ConversationStatus.ACTIVE"
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "property": "agentConfig",
+          "column": "agent_config_id",
+          "referencedEntity": "AgentConfig",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "mcp_servers",
+      "entityClass": "McpServer",
+      "file": "src/mcp-servers/mcp-server.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "name",
+          "column": "name",
+          "type": "varchar",
+          "length": 100,
+          "nullable": false
+        },
+        {
+          "property": "type",
+          "column": "type",
+          "type": "enum",
+          "enum": "McpServerType",
+          "nullable": false
+        },
+        {
+          "property": "command",
+          "column": "command",
+          "type": "varchar",
+          "length": 500,
+          "nullable": true
+        },
+        {
+          "property": "args",
+          "column": "args",
+          "type": "json",
+          "nullable": true
+        },
+        {
+          "property": "envEncrypted",
+          "column": "env",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "property": "url",
+          "column": "url",
+          "type": "varchar",
+          "length": 500,
+          "nullable": true
+        },
+        {
+          "property": "headersEncrypted",
+          "column": "headers",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "property": "description",
+          "column": "description",
+          "type": "varchar",
+          "length": 255,
+          "nullable": true
+        },
+        {
+          "property": "isActive",
+          "column": "is_active",
+          "type": "tinyint(1)",
+          "nullable": false,
+          "default": true
+        },
+        {
+          "property": "createdBy",
+          "column": "created_by",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [
+        {
+          "name": null,
+          "columns": [
+            "name"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "type",
+            "isActive"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "property": "creator",
+          "column": "created_by",
+          "referencedEntity": "User",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "messages",
+      "entityClass": "Message",
+      "file": "src/agents/entities/message.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "seq",
+          "column": "seq",
+          "type": "bigint",
+          "nullable": false,
+          "autoIncrement": true
+        },
+        {
+          "property": "conversationId",
+          "column": "conversation_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "role",
+          "column": "role",
+          "type": "enum",
+          "enum": "MessageRole",
+          "nullable": false
+        },
+        {
+          "property": "content",
+          "column": "content",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "property": "reasoning",
+          "column": "reasoning",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "property": "toolCalls",
+          "column": "tool_calls",
+          "type": "json",
+          "nullable": true
+        },
+        {
+          "property": "toolCallId",
+          "column": "tool_call_id",
+          "type": "varchar",
+          "length": 255,
+          "nullable": true
+        },
+        {
+          "property": "isError",
+          "column": "is_error",
+          "type": "boolean",
+          "nullable": false,
+          "default": false
+        },
+        {
+          "property": "totalTokens",
+          "column": "total_tokens",
+          "type": "int",
+          "nullable": true
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [
+        {
+          "name": null,
+          "columns": [
+            "seq"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "conversationId",
+            "createdAt"
+          ],
+          "unique": false
+        },
+        {
+          "name": null,
+          "columns": [
+            "conversationId",
+            "seq"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "property": "conversation",
+          "column": "conversation_id",
+          "referencedEntity": "Conversation",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": [
+        "seq"
+      ]
+    },
+    {
+      "tableName": "skill_mcp_servers",
+      "entityClass": "Skill.mcpServers (JoinTable)",
+      "file": "src/skills/skill.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": true,
+      "columns": [
+        {
+          "property": "skill_id",
+          "column": "skill_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "mcp_server_id",
+          "column": "mcp_server_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "skill_id",
+        "mcp_server_id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "skill_id"
+          ],
+          "unique": false
+        },
+        {
+          "name": null,
+          "columns": [
+            "mcp_server_id"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "column": "skill_id",
+          "referencedEntity": "Skill",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE"
+        },
+        {
+          "column": "mcp_server_id",
+          "referencedEntity": "McpServer",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "skills",
+      "entityClass": "Skill",
+      "file": "src/skills/skill.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "name",
+          "column": "name",
+          "type": "varchar",
+          "length": 100,
+          "nullable": false
+        },
+        {
+          "property": "description",
+          "column": "description",
+          "type": "varchar",
+          "length": 500,
+          "nullable": false
+        },
+        {
+          "property": "systemPrompt",
+          "column": "system_prompt",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "property": "source",
+          "column": "source",
+          "type": "json",
+          "nullable": true
+        },
+        {
+          "property": "packageFiles",
+          "column": "package_files",
+          "type": "json",
+          "nullable": true,
+          "select": false
+        },
+        {
+          "property": "inputSchema",
+          "column": "input_schema",
+          "type": "json",
+          "nullable": true
+        },
+        {
+          "property": "enabledTools",
+          "column": "enabled_tools",
+          "type": "json",
+          "nullable": true
+        },
+        {
+          "property": "isActive",
+          "column": "is_active",
+          "type": "tinyint(1)",
+          "nullable": false,
+          "default": true
+        },
+        {
+          "property": "createdBy",
+          "column": "created_by",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [
+        {
+          "name": null,
+          "columns": [
+            "name"
+          ]
+        }
+      ],
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "property": "creator",
+          "column": "created_by",
+          "referencedEntity": "User",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "stock_research_conversations",
+      "entityClass": "ResearchConversation",
+      "file": "src/stock-research/research-conversation.entity.ts",
+      "ownership": "agent",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "conversationId",
+          "column": "conversation_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "userId",
+          "column": "user_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "context",
+          "column": "context",
+          "type": "json",
+          "nullable": false
+        },
+        {
+          "property": "evidence",
+          "column": "evidence",
+          "type": "json",
+          "nullable": false
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "conversation_id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "user_id"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "property": "conversation",
+          "column": "conversation_id",
+          "referencedEntity": "Conversation",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "OneToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "ai_channels",
+      "entityClass": "AiChannel",
+      "file": "src/ai-generation/entities/ai-channel.entity.ts",
+      "ownership": "base",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "userId",
+          "column": "user_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "name",
+          "column": "name",
+          "type": "varchar",
+          "length": 100,
+          "nullable": false
+        },
+        {
+          "property": "apiFormat",
+          "column": "api_format",
+          "type": "enum",
+          "enum": "ApiFormat",
+          "nullable": false
+        },
+        {
+          "property": "baseUrl",
+          "column": "base_url",
+          "type": "varchar",
+          "length": 500,
+          "nullable": false
+        },
+        {
+          "property": "apiKeyEncrypted",
+          "column": "api_key",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "property": "models",
+          "column": "models",
+          "type": "json",
+          "nullable": false
+        },
+        {
+          "property": "isActive",
+          "column": "is_active",
+          "type": "tinyint(1)",
+          "nullable": false,
+          "default": true
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "property": "user",
+          "column": "user_id",
+          "referencedEntity": "User",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "assets",
+      "entityClass": "Asset",
+      "file": "src/assets/asset.entity.ts",
+      "ownership": "base",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "userId",
+          "column": "user_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "kind",
+          "column": "kind",
+          "type": "enum",
+          "enum": "AssetKind",
+          "nullable": false
+        },
+        {
+          "property": "title",
+          "column": "title",
+          "type": "varchar",
+          "length": 200,
+          "nullable": false
+        },
+        {
+          "property": "textContent",
+          "column": "text_content",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "property": "mediaId",
+          "column": "media_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": true
+        },
+        {
+          "property": "tags",
+          "column": "tags",
+          "type": "json",
+          "nullable": true
+        },
+        {
+          "property": "source",
+          "column": "source",
+          "type": "varchar",
+          "length": 200,
+          "nullable": false,
+          "default": ""
+        },
+        {
+          "property": "note",
+          "column": "note",
+          "type": "varchar",
+          "length": 500,
+          "nullable": false,
+          "default": ""
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "userId",
+            "kind"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "property": "user",
+          "column": "user_id",
+          "referencedEntity": "User",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        },
+        {
+          "property": "media",
+          "column": "media_id",
+          "referencedEntity": "MediaFile",
+          "referencedColumn": "id",
+          "onDelete": "SET NULL",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "auth_sessions",
+      "entityClass": "BrowserSession",
+      "file": "src/auth/browser-session.entity.ts",
+      "ownership": "base",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "tokenHash",
+          "column": "token_hash",
+          "type": "char",
+          "length": 64,
+          "nullable": false,
+          "select": false
+        },
+        {
+          "property": "userId",
+          "column": "user_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "authVersion",
+          "column": "auth_version",
+          "type": "int",
+          "nullable": false
+        },
+        {
+          "property": "remembered",
+          "column": "remembered",
+          "type": "tinyint(1)",
+          "nullable": false,
+          "default": false
+        },
+        {
+          "property": "userAgent",
+          "column": "user_agent",
+          "type": "varchar",
+          "length": 180,
+          "nullable": false
+        },
+        {
+          "property": "lastSeenAt",
+          "column": "last_seen_at",
+          "type": "datetime",
+          "precision": 3,
+          "nullable": false
+        },
+        {
+          "property": "expiresAt",
+          "column": "expires_at",
+          "type": "datetime",
+          "precision": 3,
+          "nullable": false
+        },
+        {
+          "property": "revokedAt",
+          "column": "revoked_at",
+          "type": "datetime",
+          "precision": 3,
+          "nullable": true
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "precision": 3,
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "precision": 3,
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [
+        {
+          "name": null,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "user_id"
+          ],
+          "unique": false
+        },
+        {
+          "name": null,
+          "columns": [
+            "expires_at"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "canvas_projects",
+      "entityClass": "CanvasProject",
+      "file": "src/canvas/canvas-project.entity.ts",
+      "ownership": "base",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "userId",
+          "column": "user_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "name",
+          "column": "name",
+          "type": "varchar",
+          "length": 200,
+          "nullable": false
+        },
+        {
+          "property": "document",
+          "column": "document",
+          "type": "json",
+          "nullable": false
+        },
+        {
+          "property": "version",
+          "column": "version",
+          "type": "int",
+          "nullable": false,
+          "default": 1
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [],
+      "foreignKeys": [
+        {
+          "property": "user",
+          "column": "user_id",
+          "referencedEntity": "User",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "daily_reports",
+      "entityClass": "DailyReport",
+      "file": "src/daily-reports/daily-reports.entity.ts",
+      "ownership": "base",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "type",
+          "column": "type",
+          "type": "enum",
+          "enum": "DailyReportType",
+          "nullable": false,
+          "default": "DailyReportType.AI"
+        },
+        {
+          "property": "title",
+          "column": "title",
+          "type": "varchar",
+          "length": 255,
+          "nullable": false
+        },
+        {
+          "property": "date",
+          "column": "date",
+          "type": "date",
+          "nullable": false
+        },
+        {
+          "property": "content",
+          "column": "content",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [
+        {
+          "name": null,
+          "columns": [
+            "type",
+            "date"
+          ]
+        }
+      ],
+      "indexes": [],
+      "foreignKeys": [],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "generation_tasks",
+      "entityClass": "GenerationTask",
+      "file": "src/ai-generation/entities/generation-task.entity.ts",
+      "ownership": "base",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "userId",
+          "column": "user_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "channelId",
+          "column": "channel_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "model",
+          "column": "model",
+          "type": "varchar",
+          "length": 100,
+          "nullable": false
+        },
+        {
+          "property": "capability",
+          "column": "capability",
+          "type": "enum",
+          "enum": "ModelCapability",
+          "nullable": false
+        },
+        {
+          "property": "status",
+          "column": "status",
+          "type": "enum",
+          "enum": "GenerationTaskStatus",
+          "nullable": false,
+          "default": "GenerationTaskStatus.PENDING"
+        },
+        {
+          "property": "prompt",
+          "column": "prompt",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "property": "params",
+          "column": "params",
+          "type": "json",
+          "nullable": true
+        },
+        {
+          "property": "remoteTaskId",
+          "column": "remote_task_id",
+          "type": "varchar",
+          "length": 200,
+          "nullable": true
+        },
+        {
+          "property": "resultMediaId",
+          "column": "result_media_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": true
+        },
+        {
+          "property": "resultExtra",
+          "column": "result_extra",
+          "type": "json",
+          "nullable": true
+        },
+        {
+          "property": "error",
+          "column": "error",
+          "type": "text",
+          "nullable": true
+        },
+        {
+          "property": "nodeRef",
+          "column": "node_ref",
+          "type": "json",
+          "nullable": true
+        },
+        {
+          "property": "source",
+          "column": "source",
+          "type": "enum",
+          "enum": "GenerationTaskSource",
+          "nullable": false,
+          "default": "GenerationTaskSource.STUDIO"
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "userId",
+            "status"
+          ],
+          "unique": false
+        },
+        {
+          "name": null,
+          "columns": [
+            "status",
+            "createdAt"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "property": "user",
+          "column": "user_id",
+          "referencedEntity": "User",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        },
+        {
+          "property": "channel",
+          "column": "channel_id",
+          "referencedEntity": "AiChannel",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        },
+        {
+          "property": "resultMedia",
+          "column": "result_media_id",
+          "referencedEntity": "MediaFile",
+          "referencedColumn": "id",
+          "onDelete": "SET NULL",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "media_files",
+      "entityClass": "MediaFile",
+      "file": "src/media/media-file.entity.ts",
+      "ownership": "base",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "userId",
+          "column": "user_id",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "kind",
+          "column": "kind",
+          "type": "enum",
+          "enum": "MediaKind",
+          "nullable": false
+        },
+        {
+          "property": "fileName",
+          "column": "file_name",
+          "type": "varchar",
+          "length": 200,
+          "nullable": false
+        },
+        {
+          "property": "url",
+          "column": "url",
+          "type": "varchar",
+          "length": 500,
+          "nullable": false
+        },
+        {
+          "property": "mimeType",
+          "column": "mime_type",
+          "type": "varchar",
+          "length": 100,
+          "nullable": false
+        },
+        {
+          "property": "bytes",
+          "column": "bytes",
+          "type": "int",
+          "nullable": false
+        },
+        {
+          "property": "width",
+          "column": "width",
+          "type": "int",
+          "nullable": true
+        },
+        {
+          "property": "height",
+          "column": "height",
+          "type": "int",
+          "nullable": true
+        },
+        {
+          "property": "durationMs",
+          "column": "duration_ms",
+          "type": "int",
+          "nullable": true
+        },
+        {
+          "property": "source",
+          "column": "source",
+          "type": "enum",
+          "enum": "MediaSource",
+          "nullable": false
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [
+        {
+          "name": null,
+          "columns": [
+            "file_name"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "userId",
+            "kind"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "property": "user",
+          "column": "user_id",
+          "referencedEntity": "User",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "prompt_items",
+      "entityClass": "PromptItem",
+      "file": "src/prompts/prompt-item.entity.ts",
+      "ownership": "base",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "userId",
+          "column": "user_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": true
+        },
+        {
+          "property": "maintainerId",
+          "column": "maintainer_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": true
+        },
+        {
+          "property": "sourceId",
+          "column": "source_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": true
+        },
+        {
+          "property": "importKey",
+          "column": "import_key",
+          "type": "char",
+          "length": 64,
+          "nullable": true
+        },
+        {
+          "property": "title",
+          "column": "title",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "property": "prompt",
+          "column": "prompt",
+          "type": "longtext",
+          "nullable": false
+        },
+        {
+          "property": "description",
+          "column": "description",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "property": "category",
+          "column": "category",
+          "type": "varchar",
+          "length": 100,
+          "nullable": false,
+          "default": "其他创意"
+        },
+        {
+          "property": "tags",
+          "column": "tags",
+          "type": "json",
+          "nullable": false
+        },
+        {
+          "property": "metadata",
+          "column": "metadata",
+          "type": "json",
+          "nullable": false
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "deletedAt",
+          "column": "deleted_at",
+          "type": "datetime(6)",
+          "nullable": true
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [
+        {
+          "name": null,
+          "columns": [
+            "import_key"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "userId",
+            "category"
+          ],
+          "unique": false
+        },
+        {
+          "name": null,
+          "columns": [
+            "sourceId"
+          ],
+          "unique": false
+        },
+        {
+          "name": null,
+          "columns": [
+            "maintainerId"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [],
+      "softDeleteColumn": "deleted_at",
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "prompt_sources",
+      "entityClass": "PromptSource",
+      "file": "src/prompts/prompt-source.entity.ts",
+      "ownership": "base",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "userId",
+          "column": "user_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": true
+        },
+        {
+          "property": "name",
+          "column": "name",
+          "type": "varchar",
+          "length": 100,
+          "nullable": false
+        },
+        {
+          "property": "url",
+          "column": "url",
+          "type": "varchar",
+          "length": 500,
+          "nullable": false
+        },
+        {
+          "property": "homepage",
+          "column": "homepage",
+          "type": "varchar",
+          "length": 500,
+          "nullable": false,
+          "default": ""
+        },
+        {
+          "property": "isBuiltin",
+          "column": "is_builtin",
+          "type": "tinyint(1)",
+          "nullable": false,
+          "default": false
+        },
+        {
+          "property": "isActive",
+          "column": "is_active",
+          "type": "tinyint(1)",
+          "nullable": false,
+          "default": true
+        },
+        {
+          "property": "sortOrder",
+          "column": "sort_order",
+          "type": "int",
+          "nullable": false,
+          "default": 0
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [
+        {
+          "name": null,
+          "columns": [
+            "userId"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "property": "user",
+          "column": "user_id",
+          "referencedEntity": "User",
+          "referencedColumn": "id",
+          "onDelete": "CASCADE",
+          "relationType": "ManyToOne"
+        }
+      ],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "stock_research_watchlist",
+      "entityClass": "ResearchWatch",
+      "file": "src/stock-research/research-watch.entity.ts",
+      "ownership": "base",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "userId",
+          "column": "user_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "code",
+          "column": "code",
+          "type": "char",
+          "length": 6,
+          "nullable": false
+        },
+        {
+          "property": "name",
+          "column": "name",
+          "type": "varchar",
+          "length": 50,
+          "nullable": false
+        },
+        {
+          "property": "reason",
+          "column": "reason",
+          "type": "text",
+          "nullable": false
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [
+        {
+          "name": null,
+          "columns": [
+            "userId",
+            "code"
+          ]
+        }
+      ],
+      "indexes": [],
+      "foreignKeys": [],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "user_app_grants",
+      "entityClass": "UserAppGrant",
+      "file": "src/auth/browser-session.entity.ts",
+      "ownership": "base",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "userId",
+          "column": "user_id",
+          "type": "varchar",
+          "length": 36,
+          "nullable": false
+        },
+        {
+          "property": "appId",
+          "column": "app_id",
+          "type": "varchar",
+          "length": 32,
+          "nullable": false
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "user_id",
+        "app_id"
+      ],
+      "uniqueKeys": [],
+      "indexes": [],
+      "foreignKeys": [],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    },
+    {
+      "tableName": "users",
+      "entityClass": "User",
+      "file": "src/users/users.entity.ts",
+      "ownership": "base",
+      "isJoinTable": false,
+      "columns": [
+        {
+          "property": "id",
+          "column": "id",
+          "type": "varchar(36) [uuid]",
+          "nullable": false
+        },
+        {
+          "property": "email",
+          "column": "email",
+          "type": "varchar",
+          "length": 100,
+          "nullable": false
+        },
+        {
+          "property": "username",
+          "column": "username",
+          "type": "varchar",
+          "length": 50,
+          "nullable": false
+        },
+        {
+          "property": "password",
+          "column": "password",
+          "type": "varchar(255)",
+          "nullable": false
+        },
+        {
+          "property": "role",
+          "column": "role",
+          "type": "enum",
+          "enum": "UserRole",
+          "nullable": false,
+          "default": "UserRole.USER"
+        },
+        {
+          "property": "authVersion",
+          "column": "auth_version",
+          "type": "int",
+          "nullable": false,
+          "default": 0
+        },
+        {
+          "property": "createdAt",
+          "column": "created_at",
+          "type": "datetime(6)",
+          "nullable": false
+        },
+        {
+          "property": "updatedAt",
+          "column": "updated_at",
+          "type": "datetime(6)",
+          "nullable": false
+        }
+      ],
+      "primaryKey": [
+        "id"
+      ],
+      "uniqueKeys": [
+        {
+          "name": null,
+          "columns": [
+            "email"
+          ]
+        },
+        {
+          "name": null,
+          "columns": [
+            "username"
+          ]
+        }
+      ],
+      "indexes": [],
+      "foreignKeys": [],
+      "softDeleteColumn": null,
+      "autoIncrementColumns": []
+    }
+  ]
+}

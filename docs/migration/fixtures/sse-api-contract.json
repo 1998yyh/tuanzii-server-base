@@ -1,0 +1,277 @@
+{
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2026-12-14",
+  "sourceCommit": "df39c5df71d64ea6485ea4480075e95fcbd2ec7e",
+  "sourceFiles": [
+    "src/agents/agents.types.ts",
+    "src/agents/agent-executor.service.ts",
+    "src/agents/conversations.controller.ts",
+    "src/agents/conversations.service.ts",
+    "src/agents/utils/stream-error.ts",
+    "src/stock-research/stock-research.controller.ts",
+    "src/stock-research/stock-research.service.ts",
+    "src/common/guards/jwt-auth.guard.ts",
+    "src/auth/browser-sessions.service.ts"
+  ],
+  "endpoints": {
+    "conversationSendSync": {
+      "method": "POST",
+      "path": "/api/conversations/:id/messages",
+      "query": {
+        "stream": "omitted or !== 'true'"
+      },
+      "requestBody": {
+        "content": "string (required, SendMessageDto)"
+      },
+      "successStatus": 201,
+      "responseShape": {
+        "userMessage": "Message",
+        "agentMessages": "Message[]"
+      },
+      "errorStatuses": {
+        "400": "UUID 校验失败或 DTO 校验失败 (ValidationPipe whitelist+forbidNonWhitelisted)",
+        "401": "JWT / 浏览器会话缺失或失效，或 LEGACY_JWT_ENABLED=false",
+        "403": "浏览器会话来源/CSRF 校验失败",
+        "404": "会话不存在或不属于当前用户",
+        "410": "所属 Agent 已停用 (GoneException: '该 Agent 已停用')"
+      }
+    },
+    "conversationSendStream": {
+      "method": "POST",
+      "path": "/api/conversations/:id/messages?stream=true",
+      "requestBody": {
+        "content": "string (required, SendMessageDto)"
+      },
+      "preFlushValidation": "先执行 prepareStream(userId, id) 校验归属与 Agent 启用状态；失败时在 flushHeaders 前返回正常 JSON 401/403/404/410 错误响应",
+      "successStatus": 200,
+      "responseHeaders": {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive"
+      },
+      "wireFormat": "event: <type>\\ndata: <JSON>\\n\\n",
+      "heartbeat": null,
+      "browserSessionObserve": {
+        "intervalMs": 30000,
+        "behavior": "JwtAuthGuard 在浏览器会话认证通过后调用 BrowserSessionsService.observe(req, res)，每 30s 执行 authenticate(req, false) 检查会话过期/撤销/authVersion 变化，失效或主动退出时调用 response.end() 断开长连接"
+      },
+      "clientDisconnectBehavior": "监听 res.on('close') 触发 abortController.abort()，中止底层 LangGraph 执行并记录 agent.run.cancelled"
+    },
+    "stockResearchSendStream": {
+      "method": "POST",
+      "path": "/api/stock-research/conversations/:id/messages",
+      "requestBody": {
+        "content": "string (required, SendMessageDto)"
+      },
+      "alwaysStream": true,
+      "preFlushValidation": "先执行 research.prepare(userId, id) 校验研究会话与 Agent 归属/启用状态，并将冻结的 contextPrompt(context, evidence) 内存拼接到本轮 systemPrompt",
+      "successStatus": 200,
+      "responseHeaders": {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive"
+      },
+      "wireFormat": "event: <type>\\ndata: <JSON>\\n\\n",
+      "heartbeat": null
+    }
+  },
+  "sseEvents": [
+    {
+      "type": "message_start",
+      "sourceMapping": "LangGraph streamEvents v2 on_chat_model_start (langgraph_node === 'agent_node')",
+      "payloadSchema": {
+        "role": {
+          "type": "string",
+          "const": "assistant"
+        }
+      }
+    },
+    {
+      "type": "text_delta",
+      "sourceMapping": "LangGraph streamEvents v2 on_chat_model_stream (langgraph_node === 'agent_node', non-empty text)",
+      "payloadSchema": {
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "reasoning_delta",
+      "sourceMapping": "LangGraph streamEvents v2 on_chat_model_stream (langgraph_node === 'agent_node', thinking block when text is empty)",
+      "payloadSchema": {
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "type": "tool_use",
+      "sourceMapping": "LangGraph streamEvents v2 on_tool_start",
+      "payloadSchema": {
+        "id": {
+          "type": "string",
+          "description": "优先取 metadata.tool_call_id，回退 event.run_id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    {
+      "type": "tool_result",
+      "sourceMapping": "LangGraph streamEvents v2 on_tool_end",
+      "payloadSchema": {
+        "callId": {
+          "type": "string",
+          "description": "优先取 metadata.tool_call_id，回退 event.run_id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "isError": {
+          "type": "boolean",
+          "description": "来自本轮 erroredToolCalls.has(callId)"
+        }
+      }
+    },
+    {
+      "type": "message_end",
+      "sourceMapping": "LangGraph streamEvents v2 on_chat_model_end (langgraph_node === 'agent_node'); runStream 补充 conversationId 与跨轮累计 totalTokens",
+      "payloadSchema": {
+        "content": {
+          "type": "string"
+        },
+        "reasoning": {
+          "type": ["string", "null"]
+        },
+        "toolCalls": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "args": { "type": "object", "additionalProperties": true }
+            },
+            "required": ["id", "name", "args"]
+          }
+        },
+        "totalTokens": {
+          "type": "number",
+          "description": "顶层流中为本轮跨 LLM 调用累计 input_tokens + output_tokens"
+        },
+        "conversationId": {
+          "type": "string",
+          "description": "仅顶层 runStream 附加；sub_event 内子代理 message_end 不含此字段"
+        }
+      }
+    },
+    {
+      "type": "sub_event",
+      "sourceMapping": "delegate_task 子代理 runSubAgent 经 subHook 旁路注入；子图原生事件带 metadata.subAgentRun=true 被外层丢弃",
+      "payloadSchema": {
+        "callId": {
+          "type": "string",
+          "description": "父级 delegate_task 的 tool_call_id"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["message_start", "text_delta", "reasoning_delta", "tool_use", "tool_result", "message_end"]
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    {
+      "type": "error",
+      "sourceMapping": "flushHeaders 之后执行抛错且未 abort 时，经 classifyStreamError 脱敏写入",
+      "payloadSchema": {
+        "code": {
+          "type": "string",
+          "enum": ["MODEL_CONFIG_ERROR", "RATE_LIMIT", "UPSTREAM_ERROR", "AGENT_EXECUTION_ERROR"]
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  ],
+  "streamErrorContract": [
+    {
+      "code": "RATE_LIMIT",
+      "httpStatusMatch": "429",
+      "message": "模型服务调用过于频繁，请稍后重试"
+    },
+    {
+      "code": "MODEL_CONFIG_ERROR",
+      "httpStatusMatch": "400-499 (excluding 429)",
+      "message": "模型配置错误，请检查 Agent 的 provider / model / 密钥设置"
+    },
+    {
+      "code": "UPSTREAM_ERROR",
+      "httpStatusMatch": ">= 500",
+      "message": "模型服务暂时不可用，请稍后重试"
+    },
+    {
+      "code": "AGENT_EXECUTION_ERROR",
+      "httpStatusMatch": "other / unknown",
+      "message": "Agent 执行异常，请稍后重试"
+    }
+  ],
+  "toolErrorSanitization": {
+    "HttpException": "保留中文业务错误消息，喂给 LLM 并标记 isError=true",
+    "ToolTimeoutError": "保留超时消息 '工具调用超时（${timeoutMs / 1000}s）'，喂给 LLM 并标记 isError=true",
+    "unknownError": "仅服务端记录详细错误与堆栈，回喂 LLM 与前端固定脱敏文案 '工具执行失败，请稍后重试'"
+  },
+  "paginationContracts": {
+    "listMessages": {
+      "endpoints": [
+        "GET /api/conversations/:id/messages",
+        "GET /api/stock-research/conversations/:id/messages"
+      ],
+      "query": {
+        "page": "number (default 1)",
+        "limit": "number (default 20)"
+      },
+      "orderBy": "seq DESC (自增 BIGINT，保证同轮批量 INSERT 顺序稳定，最新在前)",
+      "responseShape": {
+        "items": "Message[]",
+        "total": "number",
+        "page": "number",
+        "limit": "number",
+        "totalPages": "number (Math.ceil(total / limit))"
+      }
+    },
+    "listConversations": {
+      "endpoints": [
+        "GET /api/agents/:agentId/conversations",
+        "GET /api/stock-research/conversations"
+      ],
+      "filter": "status !== 'archived'（排除定时任务自动归档会话）",
+      "orderBy": "updatedAt DESC（研究会话补充 conversationId DESC）",
+      "responseShape": {
+        "items": "Conversation[] | ResearchConversationView[]",
+        "total": "number",
+        "page": "number",
+        "limit": "number",
+        "totalPages": "number"
+      }
+    }
+  },
+  "knownBaselineDefectsTrackedInADR011": [
+    "ConversationsController.sendMessage (lines 118-131) 与 StockResearchController.send (line 90) 在 abort/write 失败时 break 退出 for-await，触发 generator.return() 绕过 streamMessagesLocked 的 catch 块，导致 checkpoint 未回滚至 baseline",
+    "AgentExecutorService.buildGraph (lines 454-457) 在 iterations >= maxIterations 且最后一条 AIMessage 仍含 tool_calls 时直接返回 END，导致悬空 tool_calls 污染后续轮次",
+    "ConversationsService.sendMessage（同步路径）未使用 ConversationExecutionLock，且先 persistUserMessage 再执行，失败无 checkpoint 回滚",
+    "ConversationsService.removeConversation 未使用 ConversationExecutionLock 且 deleteThread 与 conversationRepo.remove 不在同一事务内",
+    "AgentExecutorService.invokeToolWithTimeout 未串联父级 AbortSignal，且 30s 默认工具超时与 ImageGenerationProvider 120s 上游超时错配"
+  ]
+}

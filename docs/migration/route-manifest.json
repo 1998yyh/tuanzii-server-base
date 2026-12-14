@@ -1,0 +1,1766 @@
+{
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2026-12-14",
+  "sourceCommit": "df39c5df71d64ea6485ea4480075e95fcbd2ec7e",
+  "globalPrefix": "api",
+  "staticMounts": [
+    {
+      "prefix": "/uploads/",
+      "directory": "uploads/",
+      "targetService": "base",
+      "file": "src/main.ts",
+      "line": 27,
+      "notes": "静态媒体/封面目录，位于 /api 之外，带 X-Content-Type-Options: nosniff 与 CSP sandbox"
+    }
+  ],
+  "reservedInternalPrefixes": [
+    {
+      "prefix": "/api/internal/agent/v1/*",
+      "targetService": "base",
+      "exposure": "private_only",
+      "notes": "Gate 1 新增服务间内部接口，公网 Nginx 明确 return 404"
+    },
+    {
+      "prefix": "/api/internal/xiaofeiyu/*",
+      "targetService": "base",
+      "exposure": "private_only",
+      "notes": "已有小肥鱼私网 Webhook，公网 Nginx 阻断"
+    }
+  ],
+  "summary": {
+    "totalRoutes": 134,
+    "agentRoutes": 37,
+    "baseRoutes": 95,
+    "splitLogsRoutes": 2
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/agents",
+      "controller": "AgentsController",
+      "handler": "create",
+      "file": "src/agents/agents.controller.ts",
+      "line": 36,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents",
+      "controller": "AgentsController",
+      "handler": "findAll",
+      "file": "src/agents/agents.controller.ts",
+      "line": 47,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/management",
+      "controller": "AgentsController",
+      "handler": "management",
+      "file": "src/agents/agents.controller.ts",
+      "line": 54,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session+admin_check",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/:id",
+      "controller": "AgentsController",
+      "handler": "findOne",
+      "file": "src/agents/agents.controller.ts",
+      "line": 66,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/agents/:id",
+      "controller": "AgentsController",
+      "handler": "update",
+      "file": "src/agents/agents.controller.ts",
+      "line": 80,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/agents/:id",
+      "controller": "AgentsController",
+      "handler": "remove",
+      "file": "src/agents/agents.controller.ts",
+      "line": 95,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/:id/mcp-servers",
+      "controller": "AgentsController",
+      "handler": "getMcpServers",
+      "file": "src/agents/agents.controller.ts",
+      "line": 110,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/agents/:id/mcp-servers",
+      "controller": "AgentsController",
+      "handler": "updateMcpServers",
+      "file": "src/agents/agents.controller.ts",
+      "line": 121,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/:id/skills",
+      "controller": "AgentsController",
+      "handler": "getSkills",
+      "file": "src/agents/agents.controller.ts",
+      "line": 137,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/agents/:id/skills",
+      "controller": "AgentsController",
+      "handler": "updateSkills",
+      "file": "src/agents/agents.controller.ts",
+      "line": 148,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/:id/background-tasks",
+      "controller": "BackgroundTasksController",
+      "handler": "list",
+      "file": "src/agents/background-tasks/background-tasks.controller.ts",
+      "line": 19,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/:agentId/conversations",
+      "controller": "ConversationsController",
+      "handler": "createConversation",
+      "file": "src/agents/conversations.controller.ts",
+      "line": 39,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/:agentId/conversations",
+      "controller": "ConversationsController",
+      "handler": "listConversations",
+      "file": "src/agents/conversations.controller.ts",
+      "line": 52,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "POST",
+      "path": "/api/conversations/:id/messages",
+      "controller": "ConversationsController",
+      "handler": "sendMessage",
+      "file": "src/agents/conversations.controller.ts",
+      "line": 64,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent",
+      "notes": "同步 JSON (201) 或 ?stream=true SSE 流式 (200 text/event-stream)"
+    },
+    {
+      "method": "GET",
+      "path": "/api/conversations/:id/messages",
+      "controller": "ConversationsController",
+      "handler": "listMessages",
+      "file": "src/agents/conversations.controller.ts",
+      "line": 176,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/conversations/:id",
+      "controller": "ConversationsController",
+      "handler": "removeConversation",
+      "file": "src/agents/conversations.controller.ts",
+      "line": 188,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai-channels/presets",
+      "controller": "AiChannelsController",
+      "handler": "getPresets",
+      "file": "src/ai-generation/ai-channels.controller.ts",
+      "line": 29,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai-channels",
+      "controller": "AiChannelsController",
+      "handler": "findAll",
+      "file": "src/ai-generation/ai-channels.controller.ts",
+      "line": 36,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-channels",
+      "controller": "AiChannelsController",
+      "handler": "create",
+      "file": "src/ai-generation/ai-channels.controller.ts",
+      "line": 43,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/ai-channels/:id",
+      "controller": "AiChannelsController",
+      "handler": "update",
+      "file": "src/ai-generation/ai-channels.controller.ts",
+      "line": 50,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/ai-channels/:id",
+      "controller": "AiChannelsController",
+      "handler": "remove",
+      "file": "src/ai-generation/ai-channels.controller.ts",
+      "line": 62,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-generation/images",
+      "controller": "GenerationController",
+      "handler": "generateImage",
+      "file": "src/ai-generation/generation.controller.ts",
+      "line": 30,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-generation/videos",
+      "controller": "GenerationController",
+      "handler": "generateVideo",
+      "file": "src/ai-generation/generation.controller.ts",
+      "line": 41,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-generation/audios",
+      "controller": "GenerationController",
+      "handler": "generateAudio",
+      "file": "src/ai-generation/generation.controller.ts",
+      "line": 53,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai-generation/tasks",
+      "controller": "GenerationController",
+      "handler": "findTasks",
+      "file": "src/ai-generation/generation.controller.ts",
+      "line": 64,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai-generation/tasks/:id",
+      "controller": "GenerationController",
+      "handler": "findTask",
+      "file": "src/ai-generation/generation.controller.ts",
+      "line": 74,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai-generation/tasks/:id/delete",
+      "controller": "GenerationController",
+      "handler": "removeTask",
+      "file": "src/ai-generation/generation.controller.ts",
+      "line": 85,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assets",
+      "controller": "AssetsController",
+      "handler": "findAll",
+      "file": "src/assets/assets.controller.ts",
+      "line": 28,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assets",
+      "controller": "AssetsController",
+      "handler": "create",
+      "file": "src/assets/assets.controller.ts",
+      "line": 35,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/assets/:id",
+      "controller": "AssetsController",
+      "handler": "remove",
+      "file": "src/assets/assets.controller.ts",
+      "line": 42,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/register",
+      "controller": "AuthController",
+      "handler": "register",
+      "file": "src/auth/auth.controller.ts",
+      "line": 16,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "controller": "AuthController",
+      "handler": "login",
+      "file": "src/auth/auth.controller.ts",
+      "line": 24,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/profile",
+      "controller": "AuthController",
+      "handler": "getProfile",
+      "file": "src/auth/auth.controller.ts",
+      "line": 33,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/refresh",
+      "controller": "AuthController",
+      "handler": "refresh",
+      "file": "src/auth/auth.controller.ts",
+      "line": 43,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/session",
+      "controller": "BrowserSessionsController",
+      "handler": "create",
+      "file": "src/auth/browser-sessions.controller.ts",
+      "line": 41,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/session",
+      "controller": "BrowserSessionsController",
+      "handler": "current",
+      "file": "src/auth/browser-sessions.controller.ts",
+      "line": 53,
+      "guards": [
+        "BrowserSessionGuard"
+      ],
+      "authMode": "browser_session_only",
+      "targetService": "base"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/auth/session",
+      "controller": "BrowserSessionsController",
+      "handler": "logout",
+      "file": "src/auth/browser-sessions.controller.ts",
+      "line": 61,
+      "guards": [
+        "BrowserSessionGuard"
+      ],
+      "authMode": "browser_session_only",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/logout-all",
+      "controller": "BrowserSessionsController",
+      "handler": "logoutAll",
+      "file": "src/auth/browser-sessions.controller.ts",
+      "line": 70,
+      "guards": [
+        "BrowserSessionGuard"
+      ],
+      "authMode": "browser_session_only",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/sessions",
+      "controller": "BrowserSessionsController",
+      "handler": "list",
+      "file": "src/auth/browser-sessions.controller.ts",
+      "line": 79,
+      "guards": [
+        "BrowserSessionGuard"
+      ],
+      "authMode": "browser_session_only",
+      "targetService": "base"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/auth/sessions/:id",
+      "controller": "BrowserSessionsController",
+      "handler": "revoke",
+      "file": "src/auth/browser-sessions.controller.ts",
+      "line": 87,
+      "guards": [
+        "BrowserSessionGuard"
+      ],
+      "authMode": "browser_session_only",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/dsh-access",
+      "controller": "BrowserSessionsController",
+      "handler": "dshAccess",
+      "file": "src/auth/browser-sessions.controller.ts",
+      "line": 100,
+      "guards": [
+        "BrowserSessionGuard"
+      ],
+      "authMode": "browser_session_only",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/canvas-projects",
+      "controller": "CanvasController",
+      "handler": "findAll",
+      "file": "src/canvas/canvas.controller.ts",
+      "line": 40,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/canvas-projects",
+      "controller": "CanvasController",
+      "handler": "create",
+      "file": "src/canvas/canvas.controller.ts",
+      "line": 50,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/canvas-projects/:id",
+      "controller": "CanvasController",
+      "handler": "findOne",
+      "file": "src/canvas/canvas.controller.ts",
+      "line": 57,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/canvas-projects/:id/version",
+      "controller": "CanvasController",
+      "handler": "findVersion",
+      "file": "src/canvas/canvas.controller.ts",
+      "line": 68,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/canvas-projects/:id",
+      "controller": "CanvasController",
+      "handler": "rename",
+      "file": "src/canvas/canvas.controller.ts",
+      "line": 78,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/canvas-projects/:id",
+      "controller": "CanvasController",
+      "handler": "updateDocument",
+      "file": "src/canvas/canvas.controller.ts",
+      "line": 89,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/canvas-projects/:id/ops",
+      "controller": "CanvasController",
+      "handler": "applyOps",
+      "file": "src/canvas/canvas.controller.ts",
+      "line": 104,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/canvas-projects/:id",
+      "controller": "CanvasController",
+      "handler": "remove",
+      "file": "src/canvas/canvas.controller.ts",
+      "line": 122,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/daily-reports",
+      "controller": "DailyReportsController",
+      "handler": "create",
+      "file": "src/daily-reports/daily-reports.controller.ts",
+      "line": 32,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/daily-reports",
+      "controller": "DailyReportsController",
+      "handler": "findAll",
+      "file": "src/daily-reports/daily-reports.controller.ts",
+      "line": 43,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/daily-reports/dates/:type",
+      "controller": "DailyReportsController",
+      "handler": "getDates",
+      "file": "src/daily-reports/daily-reports.controller.ts",
+      "line": 50,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/daily-reports/latest/:type",
+      "controller": "DailyReportsController",
+      "handler": "getLatest",
+      "file": "src/daily-reports/daily-reports.controller.ts",
+      "line": 59,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/daily-reports/:id",
+      "controller": "DailyReportsController",
+      "handler": "findOne",
+      "file": "src/daily-reports/daily-reports.controller.ts",
+      "line": 69,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/daily-reports/:id",
+      "controller": "DailyReportsController",
+      "handler": "update",
+      "file": "src/daily-reports/daily-reports.controller.ts",
+      "line": 77,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/daily-reports/:id",
+      "controller": "DailyReportsController",
+      "handler": "remove",
+      "file": "src/daily-reports/daily-reports.controller.ts",
+      "line": 91,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/logs",
+      "controller": "LogsController",
+      "handler": "query",
+      "file": "src/logs/logs.controller.ts",
+      "line": 82,
+      "guards": [
+        "JwtAuthGuard",
+        "LogsAdminGuard"
+      ],
+      "authMode": "jwt_or_browser_session+admin_check",
+      "targetService": "split-logs",
+      "notes": "Base 保留 /api/admin/logs* 查 Base 日志；Agent 新增独立管理日志路径，不抢占此路径"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/logs/status",
+      "controller": "LogsController",
+      "handler": "status",
+      "file": "src/logs/logs.controller.ts",
+      "line": 95,
+      "guards": [
+        "JwtAuthGuard",
+        "LogsAdminGuard"
+      ],
+      "authMode": "jwt_or_browser_session+admin_check",
+      "targetService": "split-logs",
+      "notes": "Base 保留 /api/admin/logs* 查 Base 日志；Agent 新增独立管理日志路径，不抢占此路径"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mcp-servers",
+      "controller": "McpServersController",
+      "handler": "findAll",
+      "file": "src/mcp-servers/mcp-servers.controller.ts",
+      "line": 32,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mcp-servers/management",
+      "controller": "McpServersController",
+      "handler": "management",
+      "file": "src/mcp-servers/mcp-servers.controller.ts",
+      "line": 42,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session+admin_check",
+      "targetService": "agent"
+    },
+    {
+      "method": "POST",
+      "path": "/api/mcp-servers",
+      "controller": "McpServersController",
+      "handler": "create",
+      "file": "src/mcp-servers/mcp-servers.controller.ts",
+      "line": 54,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/mcp-servers/:id",
+      "controller": "McpServersController",
+      "handler": "update",
+      "file": "src/mcp-servers/mcp-servers.controller.ts",
+      "line": 63,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/mcp-servers/:id",
+      "controller": "McpServersController",
+      "handler": "remove",
+      "file": "src/mcp-servers/mcp-servers.controller.ts",
+      "line": 79,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "POST",
+      "path": "/api/media",
+      "controller": "MediaController",
+      "handler": "upload",
+      "file": "src/media/media.controller.ts",
+      "line": 27,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/media/:id",
+      "controller": "MediaController",
+      "handler": "findOne",
+      "file": "src/media/media.controller.ts",
+      "line": 43,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/prompts",
+      "controller": "PromptsController",
+      "handler": "fetchPrompts",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 31,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/prompts/sources",
+      "controller": "PromptsController",
+      "handler": "listSources",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 38,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/prompts/sources",
+      "controller": "PromptsController",
+      "handler": "createSource",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 45,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/prompts/sources/:id",
+      "controller": "PromptsController",
+      "handler": "updateSource",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 55,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/prompts/sources/:id",
+      "controller": "PromptsController",
+      "handler": "removeSource",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 67,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/prompts/sources/statuses",
+      "controller": "PromptsController",
+      "handler": "fetchSourceStatuses",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 79,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/prompts/sources/:id/items",
+      "controller": "PromptsController",
+      "handler": "fetchSourcePrompts",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 86,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/prompts/sources/:id/refresh",
+      "controller": "PromptsController",
+      "handler": "refreshSource",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 96,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/prompts/refresh-all",
+      "controller": "PromptsController",
+      "handler": "refreshAllSources",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 107,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/prompts",
+      "controller": "PromptsController",
+      "handler": "createPrompt",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 113,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/prompts/:id",
+      "controller": "PromptsController",
+      "handler": "findPrompt",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 120,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/prompts/:id",
+      "controller": "PromptsController",
+      "handler": "updatePrompt",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 127,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/prompts/:id",
+      "controller": "PromptsController",
+      "handler": "removePrompt",
+      "file": "src/prompts/prompts.controller.ts",
+      "line": 138,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/skills/market",
+      "controller": "SkillImportController",
+      "handler": "market",
+      "file": "src/skills/import/skill-import.controller.ts",
+      "line": 29,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session+admin_check",
+      "targetService": "agent"
+    },
+    {
+      "method": "POST",
+      "path": "/api/skills/imports/preview",
+      "controller": "SkillImportController",
+      "handler": "preview",
+      "file": "src/skills/import/skill-import.controller.ts",
+      "line": 35,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "POST",
+      "path": "/api/skills/imports",
+      "controller": "SkillImportController",
+      "handler": "import",
+      "file": "src/skills/import/skill-import.controller.ts",
+      "line": 54,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/skills/imports/:id",
+      "controller": "SkillImportController",
+      "handler": "discard",
+      "file": "src/skills/import/skill-import.controller.ts",
+      "line": 59,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/skills",
+      "controller": "SkillsController",
+      "handler": "findAll",
+      "file": "src/skills/skills.controller.ts",
+      "line": 30,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/skills/management",
+      "controller": "SkillsController",
+      "handler": "management",
+      "file": "src/skills/skills.controller.ts",
+      "line": 40,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session+admin_check",
+      "targetService": "agent"
+    },
+    {
+      "method": "POST",
+      "path": "/api/skills",
+      "controller": "SkillsController",
+      "handler": "create",
+      "file": "src/skills/skills.controller.ts",
+      "line": 49,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/skills/:id/package",
+      "controller": "SkillsController",
+      "handler": "package",
+      "file": "src/skills/skills.controller.ts",
+      "line": 58,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/skills/:id",
+      "controller": "SkillsController",
+      "handler": "update",
+      "file": "src/skills/skills.controller.ts",
+      "line": 64,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/skills/:id",
+      "controller": "SkillsController",
+      "handler": "remove",
+      "file": "src/skills/skills.controller.ts",
+      "line": 77,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-research/alerts",
+      "controller": "StockAlertsController",
+      "handler": "list",
+      "file": "src/stock-alerts/stock-alerts.controller.ts",
+      "line": 33,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base",
+      "notes": "股票提醒保留在 Base，与 /api/stock-research/conversations* 分流"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stock-research/alerts",
+      "controller": "StockAlertsController",
+      "handler": "create",
+      "file": "src/stock-alerts/stock-alerts.controller.ts",
+      "line": 40,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base",
+      "notes": "股票提醒保留在 Base，与 /api/stock-research/conversations* 分流"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/stock-research/alerts/:id",
+      "controller": "StockAlertsController",
+      "handler": "update",
+      "file": "src/stock-alerts/stock-alerts.controller.ts",
+      "line": 47,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base",
+      "notes": "股票提醒保留在 Base，与 /api/stock-research/conversations* 分流"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stock-research/alerts/:id",
+      "controller": "StockAlertsController",
+      "handler": "remove",
+      "file": "src/stock-alerts/stock-alerts.controller.ts",
+      "line": 59,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base",
+      "notes": "股票提醒保留在 Base，与 /api/stock-research/conversations* 分流"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-research/alert-events",
+      "controller": "StockAlertsController",
+      "handler": "listEvents",
+      "file": "src/stock-alerts/stock-alerts.controller.ts",
+      "line": 68,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base",
+      "notes": "股票提醒保留在 Base，与 /api/stock-research/conversations* 分流"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stock-research/alert-events/:id/read",
+      "controller": "StockAlertsController",
+      "handler": "markRead",
+      "file": "src/stock-alerts/stock-alerts.controller.ts",
+      "line": 75,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base",
+      "notes": "股票提醒保留在 Base，与 /api/stock-research/conversations* 分流"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-market/quotes",
+      "controller": "StockMarketController",
+      "handler": "getQuotes",
+      "file": "src/stock-market/stock-market.controller.ts",
+      "line": 14,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-market/bars",
+      "controller": "StockMarketController",
+      "handler": "getBars",
+      "file": "src/stock-market/stock-market.controller.ts",
+      "line": 21,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-market/search",
+      "controller": "StockMarketController",
+      "handler": "search",
+      "file": "src/stock-market/stock-market.controller.ts",
+      "line": 28,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-market/indices",
+      "controller": "StockMarketController",
+      "handler": "indices",
+      "file": "src/stock-market/stock-market.controller.ts",
+      "line": 35,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-market/indices/:code/bars",
+      "controller": "StockMarketController",
+      "handler": "indexBars",
+      "file": "src/stock-market/stock-market.controller.ts",
+      "line": 41,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stock-research/conversations",
+      "controller": "StockResearchController",
+      "handler": "create",
+      "file": "src/stock-research/stock-research.controller.ts",
+      "line": 35,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-research/conversations",
+      "controller": "StockResearchController",
+      "handler": "list",
+      "file": "src/stock-research/stock-research.controller.ts",
+      "line": 41,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-research/conversations/:id",
+      "controller": "StockResearchController",
+      "handler": "get",
+      "file": "src/stock-research/stock-research.controller.ts",
+      "line": 47,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-research/conversations/:id/messages",
+      "controller": "StockResearchController",
+      "handler": "messages",
+      "file": "src/stock-research/stock-research.controller.ts",
+      "line": 53,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stock-research/conversations/:id",
+      "controller": "StockResearchController",
+      "handler": "remove",
+      "file": "src/stock-research/stock-research.controller.ts",
+      "line": 63,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stock-research/conversations/:id/messages",
+      "controller": "StockResearchController",
+      "handler": "send",
+      "file": "src/stock-research/stock-research.controller.ts",
+      "line": 70,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "agent",
+      "notes": "固定 SSE 流式 (200 text/event-stream)"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-research/watchlist",
+      "controller": "StockResearchController",
+      "handler": "watchlist",
+      "file": "src/stock-research/stock-research.controller.ts",
+      "line": 103,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base",
+      "notes": "股票观察池保留在 Base，与 /api/stock-research/conversations* 分流"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stock-research/watchlist",
+      "controller": "StockResearchController",
+      "handler": "watch",
+      "file": "src/stock-research/stock-research.controller.ts",
+      "line": 109,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base",
+      "notes": "股票观察池保留在 Base，与 /api/stock-research/conversations* 分流"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stock-research/watchlist/:id",
+      "controller": "StockResearchController",
+      "handler": "unwatch",
+      "file": "src/stock-research/stock-research.controller.ts",
+      "line": 115,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base",
+      "notes": "股票观察池保留在 Base，与 /api/stock-research/conversations* 分流"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stock-screening/runs",
+      "controller": "StockScreeningController",
+      "handler": "create",
+      "file": "src/stock-screening/stock-screening.controller.ts",
+      "line": 24,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-screening/runs",
+      "controller": "StockScreeningController",
+      "handler": "list",
+      "file": "src/stock-screening/stock-screening.controller.ts",
+      "line": 31,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-screening/runs/:id",
+      "controller": "StockScreeningController",
+      "handler": "get",
+      "file": "src/stock-screening/stock-screening.controller.ts",
+      "line": 38,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-signals/performance",
+      "controller": "StockPerformanceController",
+      "handler": "get",
+      "file": "src/stock-signals/stock-performance.controller.ts",
+      "line": 11,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-signals/sectors",
+      "controller": "StockSectorsController",
+      "handler": "get",
+      "file": "src/stock-signals/stock-sectors.controller.ts",
+      "line": 11,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stock-signals/scans",
+      "controller": "StockSignalsController",
+      "handler": "requestScan",
+      "file": "src/stock-signals/stock-signals.controller.ts",
+      "line": 24,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-signals/scans/:id",
+      "controller": "StockSignalsController",
+      "handler": "getRun",
+      "file": "src/stock-signals/stock-signals.controller.ts",
+      "line": 40,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-signals",
+      "controller": "StockSignalsController",
+      "handler": "getByDate",
+      "file": "src/stock-signals/stock-signals.controller.ts",
+      "line": 48,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-signals/dates",
+      "controller": "StockSignalsController",
+      "handler": "getDates",
+      "file": "src/stock-signals/stock-signals.controller.ts",
+      "line": 60,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-signals/stocks",
+      "controller": "StockStatusController",
+      "handler": "search",
+      "file": "src/stock-signals/stock-status.controller.ts",
+      "line": 12,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-signals/status",
+      "controller": "StockStatusController",
+      "handler": "getStatus",
+      "file": "src/stock-signals/stock-status.controller.ts",
+      "line": 20,
+      "guards": [],
+      "authMode": "public",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-watchlist",
+      "controller": "WatchlistController",
+      "handler": "list",
+      "file": "src/stock-signals/watchlist.controller.ts",
+      "line": 31,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-watchlist/returns",
+      "controller": "WatchlistController",
+      "handler": "returns",
+      "file": "src/stock-signals/watchlist.controller.ts",
+      "line": 41,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stock-watchlist",
+      "controller": "WatchlistController",
+      "handler": "add",
+      "file": "src/stock-signals/watchlist.controller.ts",
+      "line": 53,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stock-watchlist/:id",
+      "controller": "WatchlistController",
+      "handler": "remove",
+      "file": "src/stock-signals/watchlist.controller.ts",
+      "line": 69,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stock-watchlist/check",
+      "controller": "WatchlistController",
+      "handler": "check",
+      "file": "src/stock-signals/watchlist.controller.ts",
+      "line": 84,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-strategies/templates",
+      "controller": "StockStrategiesController",
+      "handler": "templates",
+      "file": "src/stock-strategies/stock-strategies.controller.ts",
+      "line": 33,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-strategies",
+      "controller": "StockStrategiesController",
+      "handler": "list",
+      "file": "src/stock-strategies/stock-strategies.controller.ts",
+      "line": 40,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stock-strategies",
+      "controller": "StockStrategiesController",
+      "handler": "create",
+      "file": "src/stock-strategies/stock-strategies.controller.ts",
+      "line": 46,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "GET",
+      "path": "/api/stock-strategies/:id",
+      "controller": "StockStrategiesController",
+      "handler": "get",
+      "file": "src/stock-strategies/stock-strategies.controller.ts",
+      "line": 54,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/stock-strategies/:id",
+      "controller": "StockStrategiesController",
+      "handler": "update",
+      "file": "src/stock-strategies/stock-strategies.controller.ts",
+      "line": 61,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stock-strategies/:id",
+      "controller": "StockStrategiesController",
+      "handler": "remove",
+      "file": "src/stock-strategies/stock-strategies.controller.ts",
+      "line": 74,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/internal/xiaofeiyu/webhook",
+      "controller": "XiaofeiyuDiaryWebhookController",
+      "handler": "receive",
+      "file": "src/xiaofeiyu-diary/xiaofeiyu-diary-webhook.controller.ts",
+      "line": 16,
+      "guards": [
+        "XiaofeiyuDiaryWebhookGuard"
+      ],
+      "authMode": "XiaofeiyuDiaryWebhookGuard",
+      "targetService": "base",
+      "notes": "私网直连 Webhook，公网 Nginx 阻断"
+    },
+    {
+      "method": "GET",
+      "path": "/api/xiaofeiyu/entries",
+      "controller": "XiaofeiyuDiaryController",
+      "handler": "findAll",
+      "file": "src/xiaofeiyu-diary/xiaofeiyu-diary.controller.ts",
+      "line": 24,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/xiaofeiyu/entries/read-all",
+      "controller": "XiaofeiyuDiaryController",
+      "handler": "markAllRead",
+      "file": "src/xiaofeiyu-diary/xiaofeiyu-diary.controller.ts",
+      "line": 36,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    },
+    {
+      "method": "POST",
+      "path": "/api/xiaofeiyu/entries/:id/read",
+      "controller": "XiaofeiyuDiaryController",
+      "handler": "markRead",
+      "file": "src/xiaofeiyu-diary/xiaofeiyu-diary.controller.ts",
+      "line": 44,
+      "guards": [
+        "JwtAuthGuard"
+      ],
+      "authMode": "jwt_or_browser_session",
+      "targetService": "base"
+    }
+  ]
+}

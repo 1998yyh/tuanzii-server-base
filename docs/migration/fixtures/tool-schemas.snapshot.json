@@ -1,0 +1,1177 @@
+{
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2026-12-14",
+  "sourceCommit": "df39c5df71d64ea6485ea4480075e95fcbd2ec7e",
+  "summary": {
+    "totalBuiltinTools": 27,
+    "statelessBuiltinCount": 2,
+    "taskAndReportCount": 5,
+    "businessCanvasCount": 19,
+    "executorInjectedCount": 1,
+    "dynamicSkillToolsNote": "除 27 个内置工具外，当 Agent 关联启用中的 Skill 时，SkillToolFactory 动态注入 skills_list、skills_read、skills_read_file；MCP 工具由 ToolRegistryService.loadMcpTools 动态加载。"
+  },
+  "tools": [
+    {
+      "name": "web_search",
+      "category": "builtin_stateless",
+      "sourceFile": "src/agents/tools/builtin/web-search.tool.ts",
+      "sourceLine": 8,
+      "targetExecution": "agent_native_provider",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "在互联网上搜索实时信息。当用户询问最新资讯、股价、新闻等超出模型知识截止日期的内容时使用。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "搜索关键词"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "calculator",
+      "category": "builtin_stateless",
+      "sourceFile": "src/agents/tools/builtin/calculator.tool.ts",
+      "sourceLine": 8,
+      "targetExecution": "agent_local",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "计算数学表达式的结果，支持 +、-、*、/、%、**（幂）和括号。输入必须是纯数学表达式。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "expression": {
+            "type": "string",
+            "description": "要计算的数学表达式，如 \"(1 + 2) * 3\""
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "create_scheduled_task",
+      "category": "agent_scoped_task",
+      "sourceFile": "src/agents/scheduled-tasks/scheduled-tasks.service.ts",
+      "sourceLine": 66,
+      "targetExecution": "agent_local",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "创建定时任务：按 cron 表达式周期触发本 Agent 自动执行指定工作（如每日生成日报）。同类型日报只能有一个活跃任务。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "cronExpression": {
+            "type": "string",
+            "description": "cron 表达式，如 \"0 8 * * *\" 表示每天早 8 点（Asia/Shanghai），间隔不得小于 1 小时"
+          },
+          "reportType": {
+            "type": "string",
+            "enum": [
+              "ai",
+              "stock"
+            ],
+            "description": "日报类型"
+          },
+          "description": {
+            "type": "string",
+            "description": "任务描述，定时触发时会作为执行指令交给 Agent"
+          }
+        },
+        "required": [
+          "cronExpression",
+          "reportType",
+          "description"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "write_daily_report",
+      "category": "agent_scoped_task",
+      "sourceFile": "src/agents/scheduled-tasks/scheduled-tasks.service.ts",
+      "sourceLine": 86,
+      "targetExecution": "base_internal_api_write",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "把整理好的日报内容写入数据库（Markdown 格式）。同类型同日期的内容会覆盖旧记录。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "ai",
+              "stock"
+            ],
+            "description": "日报类型"
+          },
+          "title": {
+            "type": "string",
+            "description": "日报标题"
+          },
+          "content": {
+            "type": "string",
+            "description": "日报正文（Markdown）"
+          },
+          "date": {
+            "description": "日期 YYYY-MM-DD，缺省为今天",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_scheduled_tasks",
+      "category": "agent_scoped_task",
+      "sourceFile": "src/agents/scheduled-tasks/scheduled-tasks.service.ts",
+      "sourceLine": 103,
+      "targetExecution": "agent_local",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "列出本 Agent 的全部定时任务（含已停用的历史任务）。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "delete_scheduled_task",
+      "category": "agent_scoped_task",
+      "sourceFile": "src/agents/scheduled-tasks/scheduled-tasks.service.ts",
+      "sourceLine": 114,
+      "targetExecution": "agent_local",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "删除本 Agent 的指定定时任务。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "任务 ID（从 list_scheduled_tasks 获取）"
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "run_background_task",
+      "category": "agent_scoped_task",
+      "sourceFile": "src/agents/background-tasks/background-tasks.service.ts",
+      "sourceLine": 51,
+      "targetExecution": "agent_local",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "把耗时任务丢到后台异步执行，立即返回任务 ID。适合预计耗时较长、用户不需要立刻看到结果的工作（如批量整理、定时调研）。任务完成后结果会作为新消息写回当前会话。任务描述必须完整自包含——后台执行时没有当前对话上下文可用。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "交给后台执行的完整、自包含的任务描述"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_list_projects",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 72,
+      "targetExecution": "base_internal_api_read",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "列出用户全部画布（标题、节点数、连线数、更新时间），支持 keyword 搜索与分页。返回的 id 用于其他画布工具的 projectId。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "description": "按名称搜索",
+            "type": "string"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_get_state",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 94,
+      "targetExecution": "base_internal_api_read",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "读取指定画布的完整状态：节点（含 metadata）、连线、视口与版本号。修改画布前先调用本工具了解现状。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_create_node",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 112,
+      "targetExecution": "base_internal_api_write",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "创建任意类型节点：text、image、config、video、audio、group。适合创建占位或自定义 metadata 节点。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "nodeType": {
+            "type": "string",
+            "enum": [
+              "image",
+              "text",
+              "config",
+              "video",
+              "audio",
+              "group"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "metadata": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "projectId",
+          "nodeType"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_create_text_node",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 129,
+      "targetExecution": "base_internal_api_write",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "在画布创建单个文本节点。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "text": {
+            "description": "文本内容",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_create_text_nodes",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 145,
+      "targetExecution": "base_internal_api_write",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "批量创建文本节点，适合生成标题、段落、脚本、说明等内容块。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "items": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "height": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "gap": {
+            "type": "number"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "row",
+              "column"
+            ]
+          }
+        },
+        "required": [
+          "projectId",
+          "items"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_create_config_node",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 171,
+      "targetExecution": "base_internal_api_write_or_generate",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "创建生成配置节点，可指定 image/video/audio 模式和生成参数，autoRun=true 时立即触发生成。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "image",
+              "video",
+              "audio"
+            ],
+            "description": "生成模式"
+          },
+          "title": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "autoRun": {
+            "description": "创建后立即触发生成",
+            "type": "boolean"
+          },
+          "model": {
+            "description": "模型引用 \"channelId::modelName\"（从渠道配置获知；不填则生成时报错）",
+            "type": "string"
+          },
+          "size": {
+            "description": "尺寸/比例，如 1024x1024、16:9",
+            "type": "string"
+          },
+          "quality": {
+            "description": "图片质量：low/medium/high",
+            "type": "string"
+          },
+          "count": {
+            "description": "图片张数",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "seconds": {
+            "description": "视频时长（秒）",
+            "type": "string"
+          },
+          "vquality": {
+            "description": "视频清晰度：480p/720p/1080p",
+            "type": "string"
+          },
+          "generateAudio": {
+            "description": "视频是否生成配音：\"true\"/\"false\"",
+            "type": "string"
+          },
+          "watermark": {
+            "description": "视频是否加水印：\"true\"/\"false\"",
+            "type": "string"
+          },
+          "audioVoice": {
+            "description": "音频音色",
+            "type": "string"
+          },
+          "audioFormat": {
+            "description": "音频格式：mp3/wav/opus/aac/flac/pcm",
+            "type": "string"
+          },
+          "audioSpeed": {
+            "description": "语速（0.25-4）",
+            "type": "string"
+          },
+          "audioInstructions": {
+            "description": "音频附加指令",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_create_image_prompt_flow",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 188,
+      "targetExecution": "base_internal_api_write_or_generate",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "创建提示词文本节点 + 图片生成配置节点并自动连线；autoRun=true 时立即触发生图。referenceNodeIds 可连入参考图节点。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "生成提示词"
+          },
+          "title": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "referenceNodeIds": {
+            "description": "参考图节点 ID 列表",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "autoRun": {
+            "type": "boolean"
+          },
+          "model": {
+            "description": "模型引用 \"channelId::modelName\"（从渠道配置获知；不填则生成时报错）",
+            "type": "string"
+          },
+          "size": {
+            "description": "尺寸/比例，如 1024x1024、16:9",
+            "type": "string"
+          },
+          "quality": {
+            "description": "图片质量：low/medium/high",
+            "type": "string"
+          },
+          "count": {
+            "description": "图片张数",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "seconds": {
+            "description": "视频时长（秒）",
+            "type": "string"
+          },
+          "vquality": {
+            "description": "视频清晰度：480p/720p/1080p",
+            "type": "string"
+          },
+          "generateAudio": {
+            "description": "视频是否生成配音：\"true\"/\"false\"",
+            "type": "string"
+          },
+          "watermark": {
+            "description": "视频是否加水印：\"true\"/\"false\"",
+            "type": "string"
+          },
+          "audioVoice": {
+            "description": "音频音色",
+            "type": "string"
+          },
+          "audioFormat": {
+            "description": "音频格式：mp3/wav/opus/aac/flac/pcm",
+            "type": "string"
+          },
+          "audioSpeed": {
+            "description": "语速（0.25-4）",
+            "type": "string"
+          },
+          "audioInstructions": {
+            "description": "音频附加指令",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "prompt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_update_node",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 205,
+      "targetExecution": "base_internal_api_write",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "更新节点基础字段（title/position/width/height）或 metadata。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "id": {
+            "type": "string",
+            "description": "节点 ID"
+          },
+          "patch": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "metadata": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "projectId",
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_update_node_text",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 218,
+      "targetExecution": "base_internal_api_write",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "更新文本节点内容和标题。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "id": {
+            "type": "string",
+            "description": "文本节点 ID"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "id",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_move_nodes",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 231,
+      "targetExecution": "base_internal_api_write",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "移动一个或多个节点，支持绝对坐标（x/y）或偏移（dx/dy）。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "items": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                },
+                "dx": {
+                  "type": "number"
+                },
+                "dy": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "items"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_resize_node",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 252,
+      "targetExecution": "base_internal_api_write",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "调整节点尺寸。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "id": {
+            "type": "string"
+          },
+          "width": {
+            "type": "number",
+            "minimum": 40
+          },
+          "height": {
+            "type": "number",
+            "minimum": 40
+          },
+          "freeResize": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "projectId",
+          "id",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_delete_nodes",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 266,
+      "targetExecution": "base_internal_api_write",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "删除指定节点及相关连线。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "ids": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "ids"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_connect_nodes",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 274,
+      "targetExecution": "base_internal_api_write",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "批量连接节点（from → to）。文本/媒体节点连入 config 节点即作为提示词/参考素材。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "connections": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fromNodeId": {
+                  "type": "string"
+                },
+                "toNodeId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fromNodeId",
+                "toNodeId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "connections"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_apply_ops",
+      "category": "business_canvas",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 285,
+      "targetExecution": "base_internal_api_write_or_generate",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "批量画布操作。ops 支持 add_node、update_node、delete_node、delete_connections、connect_nodes、set_viewport、run_generation。复杂批量改动用本工具一次提交。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "ops": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "ops"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "canvas_run_generation",
+      "category": "business_generation",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 293,
+      "targetExecution": "base_internal_api_generate",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "触发指定配置节点生成（图片/视频/音频）。提示词取节点 prompt + 连入的文本节点内容；参考素材取连入的媒体节点。视频为异步任务，返回 taskId 后用 generation_get_status 查询。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "目标画布 ID（从 canvas_list_projects 获取）"
+          },
+          "nodeId": {
+            "type": "string",
+            "description": "配置节点 ID"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "image",
+              "video",
+              "audio"
+            ],
+            "description": "生成模式"
+          },
+          "prompt": {
+            "description": "覆盖提示词（不填用节点配置）",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "nodeId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "generation_get_status",
+      "category": "business_generation",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 314,
+      "targetExecution": "base_internal_api_read",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "查询生成任务状态。传 taskId 查单个任务；否则返回最近的任务列表（可按 capability 过滤）。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "capability": {
+            "type": "string",
+            "enum": [
+              "image",
+              "video",
+              "audio"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "prompts_search",
+      "category": "business_prompts",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 337,
+      "targetExecution": "base_internal_api_read",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "搜索提示词库（开源图像提示词合集），支持 keyword、category、tags 过滤和分页，返回标题、提示词、分类、标签、封面等。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "assets_list",
+      "category": "business_assets",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 363,
+      "targetExecution": "base_internal_api_read",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "列出用户「我的素材」，支持 kind（text/image/video）过滤、keyword 搜索和分页。媒体素材只返回 URL 与元信息。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "image",
+              "video"
+            ]
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "assets_add",
+      "category": "business_assets",
+      "sourceFile": "src/agents/tools/canvas/canvas-tools.service.ts",
+      "sourceLine": 387,
+      "targetExecution": "base_internal_api_write",
+      "timeoutMs": 30000,
+      "timeoutOverridden": false,
+      "description": "向「我的素材」新增素材。kind=text 时用 content 传文本内容；kind=image 时用 imageUrl 传图片地址或 dataURL。可附带 title、tags、source、note。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "image"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "content": {
+            "description": "文本内容（kind=text）",
+            "type": "string"
+          },
+          "imageUrl": {
+            "description": "图片地址或 dataURL（kind=image）",
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "delegate_task",
+      "category": "executor_injected",
+      "sourceFile": "src/agents/tools/delegate-tool.factory.ts",
+      "sourceLine": 29,
+      "targetExecution": "agent_local_stream_only",
+      "timeoutMs": 600000,
+      "timeoutOverridden": true,
+      "description": "把独立的子任务委派给一个子代理执行。子代理继承当前 Agent 的内置/MCP 工具（不含 Skill，也不能再委派），完成后返回结论。适合需要多步工具调用才能完成的独立子任务。任务描述必须完整自包含——子代理看不到当前对话上下文。",
+      "parametersSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "交给子代理的完整、自包含的任务描述"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}
