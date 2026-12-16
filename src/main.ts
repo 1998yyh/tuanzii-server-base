@@ -47,9 +47,13 @@ async function bootstrap() {
   // 未配置时放开 origin 但关闭 credentials（origin: '*' 与 credentials: true 互斥，浏览器会拒绝）
   const corsOrigins = process.env.CORS_ORIGINS?.split(',').filter(Boolean);
   if (corsOrigins?.length) {
-    app.enableCors({ origin: corsOrigins, credentials: true, exposedHeaders: ['X-Request-Id'] });
+    app.enableCors({
+      origin: corsOrigins,
+      credentials: true,
+      exposedHeaders: ['X-Request-Id', 'X-Trace-Id', 'X-Service'],
+    });
   } else {
-    app.enableCors({ origin: '*', exposedHeaders: ['X-Request-Id'] });
+    app.enableCors({ origin: '*', exposedHeaders: ['X-Request-Id', 'X-Trace-Id', 'X-Service'] });
   }
 
   // API 前缀

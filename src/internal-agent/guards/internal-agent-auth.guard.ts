@@ -14,6 +14,7 @@ import { ConfigService } from '@nestjs/config';
 import { createVerify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Request } from 'express';
+import { logContext } from '../../logs/file-logger';
 import { UsersService } from '../../users/users.service';
 import { UserRole } from '../../users/users.entity';
 
@@ -42,6 +43,7 @@ export interface ServiceClaims {
   scope: string;
   agent_id?: string;
   run_id?: string;
+  trace_id?: string;
   iat: number;
   exp: number;
   jti: string;
@@ -166,6 +168,13 @@ export class InternalAgentAuthGuard implements CanActivate {
 
     const validClaims = claims as ServiceClaims;
     request.serviceClaims = validClaims;
+    // 只继承通过服务签名验证的链路 ID。不使用浏览器或代理传入的同名头。
+    const log = logContext.getStore();
+    const traceId = validClaims.trace_id;
+    if (log && typeof traceId === 'string' && UUID_RE.test(traceId)) {
+      log.traceId = traceId;
+      request.res?.setHeader('X-Trace-Id', traceId);
+    }
 
     if (SYSTEM_SCOPES_WITHOUT_ACTOR.has(validClaims.scope)) {
       return true;

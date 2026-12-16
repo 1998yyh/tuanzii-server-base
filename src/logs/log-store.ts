@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { gzip, gunzip } from 'node:zlib';
 import { promisify } from 'node:util';
-import { sanitizeLog, type LogLevel, type LogRecord } from './log-record';
+import { LOG_SERVICE, sanitizeLog, type LogLevel, type LogRecord } from './log-record';
 
 const zip = promisify(gzip);
 const unzip = promisify(gunzip);
@@ -29,6 +29,7 @@ export interface LogQuery {
   level?: LogLevel;
   conversationId?: string;
   requestId?: string;
+  traceId?: string;
   limit?: number;
   cursor?: string;
 }
@@ -102,6 +103,7 @@ export class LogStore {
     const clean = sanitizeLog(fields);
     const record: LogRecord = {
       ...clean,
+      service: LOG_SERVICE,
       id: randomUUID(),
       timestamp: now.toISOString(),
       level,
@@ -116,6 +118,9 @@ export class LogStore {
           level,
           message: record.message.slice(0, 512),
           event: 'log.record.truncated',
+          service: LOG_SERVICE,
+          requestId: record.requestId,
+          traceId: record.traceId,
         }) + '\n';
     const size = Buffer.byteLength(text);
     if (this.pendingBytes + size > MAX_QUEUE) {
@@ -339,7 +344,15 @@ export class LogStore {
   private async scan(query: LogQuery) {
     const limit = Math.min(Math.max(query.limit ?? 200, 1), 200);
     const filter = createHash('sha256')
-      .update(JSON.stringify([query.date, query.level, query.conversationId, query.requestId]))
+      .update(
+        JSON.stringify([
+          query.date,
+          query.level,
+          query.conversationId,
+          query.requestId,
+          query.traceId,
+        ]),
+      )
       .digest('hex')
       .slice(0, 16);
     let cursor: Cursor | undefined;
@@ -401,10 +414,12 @@ export class LogStore {
         if (
           (query.level && item.level !== query.level) ||
           (query.conversationId && item.conversationId !== query.conversationId) ||
-          (query.requestId && item.requestId !== query.requestId)
+          (query.requestId && item.requestId !== query.requestId) ||
+          (query.traceId && item.traceId !== query.traceId)
         )
           continue;
-        items.push(item);
+        // 历史文件没有来源标记，每个目录仅由当前服务写入。
+        items.push({ ...item, service: LOG_SERVICE });
         if (items.length >= limit)
           return {
             items,

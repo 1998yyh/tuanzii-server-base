@@ -48,6 +48,12 @@ export class QueryLogsDto {
   @MaxLength(100)
   requestId?: string;
 
+  @ApiPropertyOptional({ description: '跨服务链路 ID，精确匹配' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  traceId?: string;
+
   @ApiPropertyOptional({ example: 200, description: '每页条数，最多200条' })
   @Type(() => Number)
   @IsInt()

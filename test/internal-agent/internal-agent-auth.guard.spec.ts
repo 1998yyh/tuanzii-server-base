@@ -1,3 +1,4 @@
+import { logContext } from 'src/logs/file-logger';
 import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { createSign, generateKeyPairSync } from 'node:crypto';
@@ -86,6 +87,20 @@ describe('InternalAgentAuthGuard', () => {
       ...overrides,
     };
   }
+
+  it('仅在内部令牌校验通过后采用签名内的 trace_id，保留本地请求 ID', async () => {
+    const context = { requestId: 'base-request', traceId: 'base-trace' };
+    const claims = validClaims({ trace_id: VALID_USER_ID });
+    const run = (key: string) => {
+      const token = signJwt(claims, { key });
+      const { ctx } = makeContext(['channels:read'], { authorization: 'Bearer ' + token });
+      return logContext.run(context, () => guard.canActivate(ctx));
+    };
+    await expect(run(otherPrivateKey)).rejects.toThrow(UnauthorizedException);
+    expect(context.traceId).toBe('base-trace');
+    await expect(run(privateKey)).resolves.toBe(true);
+    expect(context).toEqual({ requestId: 'base-request', traceId: VALID_USER_ID });
+  });
 
   it('合法 RS256 服务令牌放行并注入 serviceActor', async () => {
     const token = signJwt(validClaims());

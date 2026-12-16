@@ -3,7 +3,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { LogStore } from './log-store';
-import { errorFields, sanitizeLog, type LogLevel } from './log-record';
+import { LOG_SERVICE, errorFields, sanitizeLog, type LogLevel } from './log-record';
 
 export const logContext = new AsyncLocalStorage<Record<string, string>>();
 
@@ -38,8 +38,9 @@ export class FileLogger implements LoggerService {
           ? (message as Record<string, unknown>)
           : { message: String(message) };
     const clean = sanitizeLog({
-      ...logContext.getStore(),
       ...fields,
+      ...logContext.getStore(),
+      service: LOG_SERVICE,
       context: typeof context === 'string' ? context : undefined,
       ...(level === 'error' && params.length > 1 && typeof params[0] === 'string'
         ? { stack: errorFields({ message: fields.message, stack: params[0] }).stack }
@@ -56,8 +57,11 @@ export class FileLogger implements LoggerService {
 export function requestLogging(logger: FileLogger) {
   return (request: Request, response: Response, next: NextFunction) => {
     const requestId = randomUUID();
+    const context: Record<string, string> = { requestId, traceId: randomUUID() };
     response.setHeader('X-Request-Id', requestId);
-    logContext.run({ requestId }, () => {
+    response.setHeader('X-Trace-Id', context.traceId);
+    response.setHeader('X-Service', LOG_SERVICE);
+    logContext.run(context, () => {
       const start = Date.now();
       let finished = false;
       const done = () => {
@@ -75,8 +79,11 @@ export function requestLogging(logger: FileLogger) {
           durationMs: Date.now() - start,
           outcome: response.writableFinished ? 'completed' : 'cancelled',
         };
-        if (response.statusCode >= 500) logger.error(fields);
-        else logger.log(fields);
+        // finish/close 可能在另一个异步回调中触发，恢复本次请求的上下文。
+        logContext.run(context, () => {
+          if (response.statusCode >= 500) logger.error(fields);
+          else logger.log(fields);
+        });
       };
       response.once('finish', done);
       response.once('close', done);

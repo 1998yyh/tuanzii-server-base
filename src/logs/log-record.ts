@@ -1,5 +1,7 @@
 import { HttpException } from '@nestjs/common';
 
+export const LOG_SERVICE = 'base';
+
 export type LogLevel = 'info' | 'warn' | 'error' | 'debug' | 'fatal';
 export interface LogRecord {
   id: string;
@@ -13,6 +15,8 @@ const FIELDS = new Set([
   'message',
   'context',
   'event',
+  'service',
+  'traceId',
   'requestId',
   'conversationId',
   'agentId',
