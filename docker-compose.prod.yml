@@ -30,6 +30,12 @@ services:
       # 连 compose 内部网络的服务名，别写 localhost
       DB_HOST: mysql
       LOG_DIRECTORY: /var/log/tuanzi
+      # 独立 Agent 负责写入、执行和调度。Base 只提供内部接口。
+      AGENT_SERVICE_PUBLIC_KEY_FILE: /run/tuanzi-auth/agent-service-public.pem
+      AGENT_EXECUTION_ENABLED: 'false'
+      AGENT_SCHEDULER_ENABLED: 'false'
+      AGENT_BACKGROUND_WORKER_ENABLED: 'false'
+      AGENT_WRITE_ENABLED: 'false'
     ports:
       # 只绑回环地址，对外走 Nginx 反代，别直接裸奔
       - '127.0.0.1:3000:3000'
