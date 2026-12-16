@@ -133,6 +133,30 @@ describe('观察池距 B 点涨幅', () => {
     mockHistory(null);
     expect(await run()).toMatchObject({ returnPercent: null, reason: '行情暂不可用' });
   });
+  it.each([
+    ['s_close', triggered('2026-12-08')],
+    ['latest_close', entry],
+  ] as const)('腾讯备用行情在收盘后包含当天日线（%s）', async (exitKind, row) => {
+    clock('2026-12-08T15:01:00');
+    upstream.mockImplementation(async (url: URL) => {
+      if (url.hostname !== 'web.ifzq.gtimg.cn') throw new Error('东财不可用');
+      // 腾讯显式指定今天为截止日时只返回到昨天，留空才能得到当天日线。
+      const end = url.searchParams.get('param')?.split(',')[3];
+      const qfqday = end === '' ? bars : bars.slice(0, -1);
+      return {
+        ok: true,
+        json: async () => ({ code: 0, data: { sh600519: { qfqday } } }),
+      };
+    });
+    expect(await run(row)).toMatchObject({
+      source: 'tencent',
+      exitPriceDate: '2026-12-08',
+      exitClosePrice: 72,
+      exitKind,
+      returnPercent: -10,
+      reason: null,
+    });
+  });
   it('备用源独立计算两端价格，不沿用主源价格或未复权 day', async () => {
     mockHistory(
       [bars[0], bars[1]],
@@ -147,7 +171,9 @@ describe('观察池距 B 点涨幅', () => {
       exitClosePrice: 60,
       returnPercent: 20,
     });
-    expect(upstream.mock.calls[1][0].searchParams.get('param')).toContain('640,qfq');
+    expect(upstream.mock.calls[1][0].searchParams.get('param')).toBe(
+      'sh600519,day,2026-12-03,2026-12-07,640,qfq',
+    );
     upstream.mockResolvedValue({
       ok: true,
       json: async () => ({ code: 0, data: { sh600519: { day: bars } } }),

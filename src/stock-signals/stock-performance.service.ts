@@ -197,11 +197,13 @@ export class StockPerformanceService {
     const fromSource = async (source: WatchlistReturn['source']) => {
       try {
         const symbol = this.tencentSymbol(entry.code);
+        // 腾讯显式传入今天会漏掉当天日线。历史 S 日仍限定截止日期，避免窗口向后滑动。
+        const tencentEnd = end === today ? '' : end;
         const bars =
           source === 'eastmoney'
             ? await this.eastmoneyBars(entry.code, entry.entrySignalDate, end, 10000)
             : this.dailyBars(
-                (await this.tencentHistory(symbol, entry.entrySignalDate, end)).qfqday,
+                (await this.tencentHistory(symbol, entry.entrySignalDate, tencentEnd)).qfqday,
               );
         // 接口只返回区间末尾的带限长日线时，首行不能冒充 B 后首个交易日。
         const limit = source === 'eastmoney' ? 10000 : 640;
