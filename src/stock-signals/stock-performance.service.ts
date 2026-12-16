@@ -4,11 +4,13 @@ import {
   priceChangePercent,
   shanghaiSession,
   type DailyBar,
+  type QuoteSource,
   type ReturnEntry,
   type WatchlistReturn,
 } from './watchlist-return';
 import { WatchlistStatus } from './entities/watchlist.entity';
 import { assertPublicUrl } from '../common/utils/ssrf.util';
+import { thsDaily } from './ths-daily';
 
 export interface StockPerformance {
   code: string;
@@ -18,7 +20,7 @@ export interface StockPerformance {
   dayReason: string | null;
   sinceReason: string | null;
   quoteAsOf: string | null;
-  source: 'eastmoney' | 'tencent';
+  source: QuoteSource;
   adjustment: 'qfq';
   fetchedAt: string;
 }
@@ -49,6 +51,11 @@ const TRADING_CACHE_MS = 5 * 60 * 1000;
 const OFF_HOURS_CACHE_MS = 6 * 60 * 60 * 1000;
 const STALE_RETRY_MS = 60 * 1000;
 const FAILURE_CACHE_MS = 5 * 1000;
+
+// 腾讯部分前复权价格保留三位小数，校验时统一四舍五入到分。
+function cents(price: number) {
+  return Math.round(price * 100 + 1e-8);
+}
 
 // 合并同键的在途行情请求；盘中缓存 5 分钟、盘后/休市缓存 6 小时，过期重拉失败时保留上次有效值。
 class QuoteCache<T> {
@@ -194,7 +201,7 @@ export class StockPerformanceService {
     if (!end || end <= entry.entrySignalDate || end > today || missing.reason !== '行情暂不可用')
       return missing;
 
-    const fromSource = async (source: WatchlistReturn['source']) => {
+    const fromSource = async (source: 'eastmoney' | 'tencent') => {
       try {
         const symbol = this.tencentSymbol(entry.code);
         // 腾讯显式传入今天会漏掉当天日线。历史 S 日仍限定截止日期，避免窗口向后滑动。
@@ -218,19 +225,37 @@ export class StockPerformanceService {
         return calculateWatchlistReturn(entry, source, null, now);
       }
     };
+    const complete = (row: WatchlistReturn) =>
+      row.returnPercent !== null &&
+      (entry.status === WatchlistStatus.TRIGGERED || !closed || row.exitPriceDate === today);
     const primary = await fromSource('eastmoney');
-    if (
-      primary.returnPercent !== null &&
-      (entry.status === WatchlistStatus.TRIGGERED || !closed || primary.exitPriceDate === today)
-    )
-      return primary;
+    if (complete(primary)) return primary;
     const backup = await fromSource('tencent');
-    if (
-      backup.returnPercent !== null &&
-      (primary.returnPercent === null || backup.exitPriceDate! > primary.exitPriceDate!)
-    )
-      return backup;
-    return primary.reason === '行情暂不可用' && backup.reason !== '行情暂不可用' ? backup : primary;
+    if (complete(backup)) return backup;
+    const best =
+      (backup.exitPriceDate ?? '') > (primary.exitPriceDate ?? '') ||
+      (primary.reason === '行情暂不可用' && backup.reason !== '行情暂不可用')
+        ? backup
+        : primary;
+    try {
+      const bars = await thsDaily(entry.code, entry.entrySignalDate, end, now, 'watchlist');
+      const third = calculateWatchlistReturn(entry, 'ths', bars, now);
+      if (third.entryOpenPrice !== null) {
+        for (const row of [primary, backup]) {
+          if (
+            row.entryOpenPrice !== null &&
+            (row.entryPriceDate !== third.entryPriceDate ||
+              cents(row.entryOpenPrice) !== cents(third.entryOpenPrice))
+          )
+            return best;
+        }
+      }
+      if ((third.exitPriceDate ?? '') > (best.exitPriceDate ?? '')) return third;
+      if (best.reason === '行情暂不可用' && bars.length) return third;
+    } catch {
+      // 第三源无法确认价格时保留前两源已有的价格或等待原因。
+    }
+    return best;
   }
 
   private async limited<T>(action: () => Promise<T>): Promise<T> {
@@ -254,7 +279,39 @@ export class StockPerformanceService {
     if (this.coverage(primary) === 2) return primary;
     const backup = await this.loadTencent(date, code);
     // 整只股票选择一个来源；备用没有更完整时保留东财有效的部分数据。
-    return this.coverage(backup) > this.coverage(primary) ? backup : primary;
+    const best = this.coverage(backup) > this.coverage(primary) ? backup : primary;
+    const now = new Date();
+    const { today, closed } = shanghaiSession(now);
+    // 同花顺只用于已收盘日线，不用盘中快照替代实时报价。
+    if (!closed || this.coverage(best) === 2) return best;
+    try {
+      const bars = await thsDaily(code, date, today, now, 'performance');
+      const [previous, baseline] = bars;
+      const latest = bars.at(-1);
+      if (!previous || baseline?.date !== date || latest?.date !== today) return best;
+      const closeTime = new Date(today + 'T15:00:00+08:00').toISOString();
+      if (
+        quote?.quoteTime &&
+        quote.quoteTime >= closeTime &&
+        quote.price !== null &&
+        cents(quote.price) !== cents(latest.close)
+      )
+        return best;
+      return {
+        code,
+        date,
+        source: 'ths',
+        adjustment: 'qfq',
+        dayPercent: priceChangePercent(baseline.close, previous.close),
+        sincePercent: priceChangePercent(latest.close, baseline.close),
+        dayReason: null,
+        sinceReason: null,
+        quoteAsOf: closeTime,
+        fetchedAt: now.toISOString(),
+      };
+    } catch {
+      return best;
+    }
   }
 
   private coverage(item: StockPerformance): number {

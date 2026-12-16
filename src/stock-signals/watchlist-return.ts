@@ -10,6 +10,7 @@ export interface DailyBar {
   close: number;
   dayPercent: number | null;
 }
+export type QuoteSource = 'eastmoney' | 'tencent' | 'ths';
 
 export interface WatchlistReturn {
   id: string;
@@ -22,7 +23,7 @@ export interface WatchlistReturn {
   exitKind: 's_close' | 'latest_close' | null;
   returnPercent: number | null;
   reason: string | null;
-  source: 'eastmoney' | 'tencent';
+  source: QuoteSource;
   adjustment: 'qfq';
   fetchedAt: string;
 }

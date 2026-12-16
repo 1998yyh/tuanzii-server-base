@@ -10,7 +10,8 @@ export class StockPerformanceController {
 
   @Get()
   @ApiOperation({
-    summary: '公开查询筛选当日和筛选日收盘至今的涨幅（前复权，东方财富优先、腾讯备用）',
+    summary:
+      '公开查询筛选当日和筛选日收盘至今的涨幅（前复权，东方财富优先、腾讯备用、盘后可用同花顺）',
   })
   @ApiResponse({
     status: 200,

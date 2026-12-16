@@ -124,7 +124,7 @@ describe('观察池距 B 点涨幅', () => {
       exitKind: 's_close',
     });
   });
-  it('缺失 S 日线不借用临近日；双源失败不填零', async () => {
+  it('缺失 S 日线不借用临近日；三源失败不填零', async () => {
     mockHistory([bars[0], bars[1], bars[3]]);
     expect(await run(triggered('2026-12-07'))).toMatchObject({
       returnPercent: null,
@@ -185,10 +185,10 @@ describe('观察池距 B 点涨幅', () => {
     const [a, b] = await Promise.all([run(), run()]);
     expect(a.returnPercent).toBeNull();
     expect(b).toEqual(a);
-    expect(upstream).toHaveBeenCalledTimes(2);
+    expect(upstream).toHaveBeenCalledTimes(3);
     mockHistory(bars);
     expect(await run(triggered('2026-12-07'))).toMatchObject({ returnPercent: 10 });
-    expect(upstream).toHaveBeenCalledTimes(3);
+    expect(upstream).toHaveBeenCalledTimes(4);
   });
   it('上游返回空日线时保留未知状态，不能据此判断仍在等待次日开盘', async () => {
     mockHistory([], []);
