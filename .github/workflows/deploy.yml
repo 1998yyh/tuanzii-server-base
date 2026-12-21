@@ -25,6 +25,7 @@ jobs:
           corepack enable
           corepack prepare pnpm@10.32.0 --activate
           pnpm install --frozen-lockfile
+          node --test test/prepare-production-env.test.cjs
           pnpm build
 
       - name: 配置 SSH
@@ -35,12 +36,36 @@ jobs:
           echo "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
 
-      - name: 下发 .env.production 到服务器
+      - name: 校验生产配置并原子更新 .env.production
+        env:
+          ENV_PRODUCTION: ${{ secrets.ENV_PRODUCTION }}
+          YIXIN_API_KEY: ${{ secrets.YIXIN_API_KEY }}
+          SERVER: ${{ vars.SERVER_USER }}@${{ vars.SERVER_HOST }}
+          REMOTE_DIR: ${{ vars.REMOTE_DIR }}
         run: |
-          printf '%s' "${{ secrets.ENV_PRODUCTION }}" > /tmp/.env.production
-          scp -o BatchMode=yes /tmp/.env.production \
-            ${{ vars.SERVER_USER }}@${{ vars.SERVER_HOST }}:${{ vars.REMOTE_DIR }}/.env.production
-          rm -f /tmp/.env.production
+          set -euo pipefail
+          umask 077
+          stage=$(mktemp -d)
+          trap 'rm -rf -- "$stage"' EXIT
+          node scripts/prepare-production-env.cjs "$stage/.env.production"
+          unset ENV_PRODUCTION YIXIN_API_KEY
+          cp docker-compose.prod.yml "$stage/"
+          (cd "$stage" && docker compose -f docker-compose.prod.yml --env-file .env.production config -q) 2>/dev/null || {
+            echo '::error::生产配置未通过 Docker Compose 校验'
+            exit 1
+          }
+
+          # 在目标目录内写入私有临时文件。传输中断或校验失败时保留原配置。
+          [[ "$REMOTE_DIR" =~ ^/[a-zA-Z0-9_./-]+$ ]]
+          bytes=$(wc -c < "$stage/.env.production")
+          ssh -o BatchMode=yes "$SERVER" "set -eu; cd '$REMOTE_DIR'; expected=$bytes;" '
+            umask 077
+            tmp=$(mktemp .env.production.XXXXXXXX)
+            trap "rm -f -- $tmp" EXIT
+            cat > "$tmp"
+            test "$(wc -c < "$tmp")" -eq "$expected"
+            mv -f -- "$tmp" .env.production
+          ' < "$stage/.env.production"
 
       - name: 同步源码到服务器
         run: |
