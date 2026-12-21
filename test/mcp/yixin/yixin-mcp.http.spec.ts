@@ -246,6 +246,7 @@ describe('YixinMcpController (Streamable HTTP + RS256 鉴权与工具端到端)'
       new YixinApiError('Yixin 调用频率或配额超限，请稍后重试', {
         status: 429,
         code: 'YIXIN_RATE_LIMITED',
+        retryable: true,
       }),
     );
 
@@ -280,7 +281,25 @@ describe('YixinMcpController (Streamable HTTP + RS256 鉴权与工具端到端)'
         success: false,
         code: 'YIXIN_RATE_LIMITED',
         error: 'Yixin 调用频率或配额超限，请稍后重试',
+        retryable: true,
       });
+
+      // 上游 HTTP 成功也可能携带失败结果，需保留诊断字段并让 MCP 客户端识别错误。
+      const failure = {
+        success: false,
+        result: [],
+        failure_code: 'planner_error',
+        retryable: true,
+      };
+      mockYixinClient.queryFinDb.mockResolvedValueOnce(failure);
+      const businessError = await client.callTool({
+        name: 'yixin_fin_db',
+        arguments: { query: '茅台毛利率' },
+      });
+      expect(businessError.isError).toBe(true);
+      expect(JSON.parse((businessError.content as Array<{ text: string }>)[0].text)).toEqual(
+        failure,
+      );
     } finally {
       await client.close();
     }

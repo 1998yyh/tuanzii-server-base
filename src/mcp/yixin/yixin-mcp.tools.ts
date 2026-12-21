@@ -243,10 +243,12 @@ export class YixinMcpTools {
     return server;
   }
 
-  private async runTool(fn: () => Promise<unknown>) {
+  private async runTool(fn: () => Promise<{ success: boolean }>) {
     try {
       const data = await fn();
       return {
+        // 亿信查询规划失败时仍可能返回 HTTP 200，错误标记与原始诊断信息都应传给 MCP 客户端。
+        isError: data.success === false,
         content: [
           {
             type: 'text' as const,
@@ -267,6 +269,7 @@ export class YixinMcpTools {
               success: false,
               code,
               error: message,
+              retryable: error instanceof YixinApiError ? error.retryable : undefined,
             }),
           },
         ],
