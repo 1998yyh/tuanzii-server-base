@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AgentRuntimeControlModule } from './common/runtime/agent-runtime-control.module';
 import { InternalAgentModule } from './internal-agent/internal-agent.module';
+import { YixinMcpModule } from './mcp/yixin/yixin-mcp.module';
 import { LogsModule } from './logs/logs.module';
 import { StockMarketModule } from './stock-market/stock-market.module';
 import { StockScreeningModule } from './stock-screening/stock-screening.module';
@@ -72,6 +73,7 @@ import { XiaofeiyuDiaryModule } from './xiaofeiyu-diary/xiaofeiyu-diary.module';
     AssetsModule,
     XiaofeiyuDiaryModule,
     InternalAgentModule,
+    YixinMcpModule,
   ],
 })
 export class AppModule {}

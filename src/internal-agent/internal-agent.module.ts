@@ -31,5 +31,6 @@ import { InternalAgentController } from './internal-agent.controller';
     InternalChannelsService,
     InternalToolsService,
   ],
+  exports: [InternalAgentAuthGuard],
 })
 export class InternalAgentModule {}
