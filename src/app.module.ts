@@ -24,6 +24,7 @@ import { CanvasModule } from './canvas/canvas.module';
 import { PromptsModule } from './prompts/prompts.module';
 import { AssetsModule } from './assets/assets.module';
 import { XiaofeiyuDiaryModule } from './xiaofeiyu-diary/xiaofeiyu-diary.module';
+import { UpdatePlansModule } from './update-plans/update-plans.module';
 
 @Module({
   imports: [
@@ -72,6 +73,7 @@ import { XiaofeiyuDiaryModule } from './xiaofeiyu-diary/xiaofeiyu-diary.module';
     PromptsModule,
     AssetsModule,
     XiaofeiyuDiaryModule,
+    UpdatePlansModule,
     InternalAgentModule,
     YixinMcpModule,
   ],
