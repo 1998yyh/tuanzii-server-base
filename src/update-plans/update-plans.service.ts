@@ -8,8 +8,9 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomUUID } from 'node:crypto';
-import { DataSource, EntityManager, Repository, SelectQueryBuilder } from 'typeorm';
+import { DataSource, EntityManager, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { AdminUpdatePlan } from './entities/admin-update-plan.entity';
+import { AdminUpdatePlanWorkspace } from './entities/admin-update-plan-workspace.entity';
 import {
   BaseQueryUpdatePlansDto,
   CreateUpdatePlanDto,
@@ -38,6 +39,8 @@ export interface PlanSummaryView {
   createdAt: string;
   updatedAt: string;
   excerpt: string;
+  issue?: null;
+  hasConversation?: boolean;
 }
 
 export interface PlanDetailView {
@@ -54,6 +57,8 @@ export interface PlanDetailView {
   raw: string;
   goal: string;
   criteria: string;
+  issue?: null;
+  hasConversation?: boolean;
 }
 
 export type StageCounts = Record<UpdatePlanStage, number>;
@@ -111,6 +116,9 @@ export class UpdatePlansService {
     private readonly planRepo: Repository<AdminUpdatePlan>,
     @Optional()
     private readonly dataSource?: DataSource,
+    @Optional()
+    @InjectRepository(AdminUpdatePlanWorkspace)
+    private readonly workspaceRepo?: Repository<AdminUpdatePlanWorkspace>,
   ) {}
 
   async create(userId: string, dto: CreateUpdatePlanDto): Promise<CreatePlanResult> {
@@ -141,7 +149,7 @@ export class UpdatePlansService {
       where: { userId, clientRequestId: dto.clientRequestId },
     });
     if (existing) {
-      return this.resolveIdempotentCreate(existing, createDigest);
+      return await this.resolveIdempotentCreate(existing, createDigest);
     }
 
     const now = new Date();
@@ -178,7 +186,7 @@ export class UpdatePlansService {
           where: { userId, clientRequestId: dto.clientRequestId },
         });
         if (raced) {
-          return this.resolveIdempotentCreate(raced, createDigest);
+          return await this.resolveIdempotentCreate(raced, createDigest);
         }
       }
       throw error;
@@ -205,13 +213,18 @@ export class UpdatePlansService {
       const last = slice.at(-1);
       const nextCursor = hasMore && last ? this.encodeCursor(last, filterHash) : null;
       const total = filters.stage ? counts[filters.stage] : this.sumCounts(counts);
+      const conversationSet = await this.findConversationSet(
+        userId,
+        slice.map((item) => item.id),
+        manager,
+      );
 
       return {
         total,
         counts,
         projects,
         versions,
-        items: slice.map((item) => this.toSummaryView(item)),
+        items: slice.map((item) => this.toSummaryView(item, conversationSet.has(item.id))),
         nextCursor,
       };
     };
@@ -237,7 +250,7 @@ export class UpdatePlansService {
           ? [...DEFAULT_BOARD_STAGES, 'paused']
           : [...DEFAULT_BOARD_STAGES];
 
-      const lanes = await Promise.all(
+      const rawLanes = await Promise.all(
         stagesToLoad.map(async (stage) => {
           const laneFilters: NormalizedFilters = { ...filters, stage };
           const laneFilterHash = this.computeFilterHash(laneFilters);
@@ -248,11 +261,21 @@ export class UpdatePlansService {
           return {
             stage,
             total: counts[stage],
-            items: slice.map((item) => this.toSummaryView(item)),
+            slice,
             nextCursor: hasMore && last ? this.encodeCursor(last, laneFilterHash) : null,
           };
         }),
       );
+
+      const allIds = rawLanes.flatMap((lane) => lane.slice.map((item) => item.id));
+      const conversationSet = await this.findConversationSet(userId, allIds, manager);
+
+      const lanes = rawLanes.map((lane) => ({
+        stage: lane.stage,
+        total: lane.total,
+        items: lane.slice.map((item) => this.toSummaryView(item, conversationSet.has(item.id))),
+        nextCursor: lane.nextCursor,
+      }));
 
       const total = filters.stage ? counts[filters.stage] : this.sumCounts(counts);
       return {
@@ -272,7 +295,8 @@ export class UpdatePlansService {
     if (!plan) {
       throw new NotFoundException('更新计划不存在');
     }
-    return this.toDetailView(plan);
+    const conversationSet = await this.findConversationSet(userId, [plan.id]);
+    return this.toDetailView(plan, conversationSet.has(plan.id));
   }
 
   async update(userId: string, id: string, dto: UpdateUpdatePlanDto): Promise<PlanDetailView> {
@@ -360,7 +384,8 @@ export class UpdatePlansService {
         archived: updated.archivedAt !== null,
       });
 
-      return this.toDetailView(updated);
+      const conversationSet = await this.findConversationSet(userId, [updated.id], manager);
+      return this.toDetailView(updated, conversationSet.has(updated.id));
     };
 
     if (this.dataSource) {
@@ -376,14 +401,15 @@ export class UpdatePlansService {
     return fn();
   }
 
-  private resolveIdempotentCreate(
+  private async resolveIdempotentCreate(
     existing: AdminUpdatePlan,
     incomingDigest: string,
-  ): CreatePlanResult {
+  ): Promise<CreatePlanResult> {
     if (existing.createDigest !== incomingDigest) {
       throw new ConflictException('该创建请求号已被用于不同内容，请重新提交');
     }
-    return { created: false, plan: this.toDetailView(existing) };
+    const conversationSet = await this.findConversationSet(existing.userId, [existing.id]);
+    return { created: false, plan: this.toDetailView(existing, conversationSet.has(existing.id)) };
   }
 
   private normalizeRaw(raw: string): string {
@@ -637,7 +663,26 @@ export class UpdatePlansService {
     return counts.inbox + counts.planned + counts.in_progress + counts.released + counts.paused;
   }
 
-  private toSummaryView(plan: AdminUpdatePlan): PlanSummaryView {
+  private async findConversationSet(
+    userId: string,
+    planIds: string[],
+    manager?: EntityManager,
+  ): Promise<Set<string>> {
+    if (!planIds.length) return new Set();
+    const repo = manager ? manager.getRepository(AdminUpdatePlanWorkspace) : this.workspaceRepo;
+    if (!repo) return new Set();
+    const rows = await repo.find({
+      where: { userId, planId: In(planIds) },
+      select: { planId: true, nextSeq: true },
+    });
+    const set = new Set<string>();
+    for (const row of rows) {
+      if (row.nextSeq > 1) set.add(row.planId);
+    }
+    return set;
+  }
+
+  private toSummaryView(plan: AdminUpdatePlan, hasConversation = false): PlanSummaryView {
     const excerptSource = (plan.goal.trim() || plan.raw.trim()).replace(/\s+/g, ' ');
     return {
       id: plan.id,
@@ -651,10 +696,12 @@ export class UpdatePlansService {
       createdAt: plan.createdAt.toISOString(),
       updatedAt: plan.updatedAt.toISOString(),
       excerpt: excerptSource.slice(0, 160),
+      issue: null,
+      hasConversation,
     };
   }
 
-  private toDetailView(plan: AdminUpdatePlan): PlanDetailView {
+  private toDetailView(plan: AdminUpdatePlan, hasConversation = false): PlanDetailView {
     return {
       id: plan.id,
       revision: plan.revision,
@@ -669,6 +716,8 @@ export class UpdatePlansService {
       raw: plan.raw,
       goal: plan.goal,
       criteria: plan.criteria,
+      issue: null,
+      hasConversation,
     };
   }
 

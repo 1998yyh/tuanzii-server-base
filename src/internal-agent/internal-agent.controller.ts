@@ -11,12 +11,20 @@ import {
   Patch,
   Post,
   Req,
+  UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { AgentRuntimeControlService } from '../common/runtime/agent-runtime-control.service';
 import { ResearchEvidenceService } from '../stock-research/research-evidence.service';
 import { validateContext } from '../stock-research/research-context';
+import { UserRole } from '../users/users.entity';
+import { FinishTurnDto, SubmitTurnDto } from '../update-plans/dto/update-plan-studio.dto';
+import {
+  StudioHttpException,
+  UpdatePlanStudioExceptionFilter,
+} from '../update-plans/studio/studio-errors';
+import { UpdatePlanStudioService } from '../update-plans/studio/update-plan-studio.service';
 import {
   InternalAgentAuthGuard,
   InternalAgentRequest,
@@ -56,6 +64,7 @@ export class InternalAgentController {
     private readonly businessHandlers: BusinessToolHandlersService,
     private readonly researchEvidence: ResearchEvidenceService,
     private readonly runtimeControl: AgentRuntimeControlService,
+    private readonly updatePlanStudio: UpdatePlanStudioService,
   ) {}
 
   // ── 身份与双模式会话验证（ADR-010）────────────────────────────
@@ -202,5 +211,60 @@ export class InternalAgentController {
   @RequireServiceScope('maintenance:control')
   updateMaintenanceState(@Body() dto: UpdateMaintenanceFlagsDto) {
     return this.runtimeControl.updateFlags(dto);
+  }
+
+  // ── 更新计划多轮对话工作区（Agent 独占执行权与结算）────────────
+
+  @Post('update-plans/:id/turns/begin')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @UseFilters(UpdatePlanStudioExceptionFilter)
+  @RequireServiceScope('update-plans:turn')
+  beginUpdatePlanTurn(
+    @Req() req: InternalAgentRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SubmitTurnDto,
+  ) {
+    const { actorId, runId } = this.assertAdminPlanTurnContext(req);
+    return this.updatePlanStudio.beginTurn(actorId, id, runId, dto);
+  }
+
+  @Post('update-plans/:id/turns/:turnId/finish')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @UseFilters(UpdatePlanStudioExceptionFilter)
+  @RequireServiceScope('update-plans:turn')
+  finishUpdatePlanTurn(
+    @Req() req: InternalAgentRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('turnId', ParseUUIDPipe) turnId: string,
+    @Body() dto: FinishTurnDto,
+  ) {
+    const { actorId, runId } = this.assertAdminPlanTurnContext(req);
+    return this.updatePlanStudio.finishTurn(actorId, id, turnId, runId, dto);
+  }
+
+  private assertAdminPlanTurnContext(req: InternalAgentRequest): {
+    actorId: string;
+    runId: string;
+  } {
+    const actor = req.serviceActor;
+    if (!actor || actor.role !== UserRole.ADMIN) {
+      throw new StudioHttpException(
+        HttpStatus.FORBIDDEN,
+        'FORBIDDEN',
+        '仅管理员可操作更新计划对话',
+      );
+    }
+    const runId = req.serviceClaims?.run_id;
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!runId || !uuidRe.test(runId)) {
+      throw new StudioHttpException(
+        HttpStatus.UNAUTHORIZED,
+        'UNAUTHORIZED',
+        '内部服务认证令牌缺少合法的 run_id',
+      );
+    }
+    return { actorId: actor.id, runId };
   }
 }

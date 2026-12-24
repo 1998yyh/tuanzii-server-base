@@ -6,6 +6,7 @@ import { User } from '../users/users.entity';
 import { AiGenerationModule } from '../ai-generation/ai-generation.module';
 import { AiChannel } from '../ai-generation/entities/ai-channel.entity';
 import { StockResearchModule } from '../stock-research/stock-research.module';
+import { UpdatePlansModule } from '../update-plans/update-plans.module';
 import { BusinessToolHandlersModule } from './business-tool-handlers.module';
 import { AgentChannelReference } from './entities/agent-channel-reference.entity';
 import { AgentToolInvocation } from './entities/agent-tool-invocation.entity';
@@ -22,6 +23,7 @@ import { InternalAgentController } from './internal-agent.controller';
     UsersModule,
     AiGenerationModule,
     StockResearchModule,
+    UpdatePlansModule,
     BusinessToolHandlersModule,
   ],
   controllers: [InternalAgentController],
