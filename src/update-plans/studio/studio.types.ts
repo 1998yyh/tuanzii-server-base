@@ -1,4 +1,9 @@
 import type {
+  AdminUpdatePlanIssue,
+  PlanIssueState,
+  PlanIssueSyncStatus,
+} from '../entities/admin-update-plan-issue.entity';
+import type {
   AnswerSnapshotPayload,
   InteractionPayload,
   PlanMessageRole,
@@ -7,6 +12,53 @@ import type {
   PlanSuggestionPayload,
   PlanTurnStatus,
 } from '../entities/admin-update-plan-turn.entity';
+
+export interface AccessibleIssueSummaryView {
+  linkId: string;
+  repositoryId: string;
+  repositoryName: string;
+  issueId: string;
+  number: number;
+  title: string;
+  state: PlanIssueState;
+  url: string;
+  labels: string[];
+  remoteUpdatedAt: string;
+  syncStatus: Exclude<PlanIssueSyncStatus, 'inaccessible'>;
+  lastSyncedAt: string;
+}
+
+export interface InaccessibleIssueSummaryView {
+  linkId: string;
+  syncStatus: 'inaccessible';
+  lastSyncedAt: string;
+}
+
+export type IssueSummaryView = AccessibleIssueSummaryView | InaccessibleIssueSummaryView;
+
+export function projectIssueSummary(entity: AdminUpdatePlanIssue): IssueSummaryView {
+  if (entity.syncStatus === 'inaccessible') {
+    return {
+      linkId: entity.id,
+      syncStatus: 'inaccessible',
+      lastSyncedAt: entity.lastSyncedAt.toISOString(),
+    };
+  }
+  return {
+    linkId: entity.id,
+    repositoryId: entity.repositoryId,
+    repositoryName: entity.repositoryName,
+    issueId: entity.githubIssueId,
+    number: entity.issueNumber,
+    title: entity.issueTitle,
+    state: entity.issueState,
+    url: entity.htmlUrl,
+    labels: Array.isArray(entity.issueLabels) ? entity.issueLabels : [],
+    remoteUpdatedAt: entity.remoteUpdatedAt.toISOString(),
+    syncStatus: entity.syncStatus,
+    lastSyncedAt: entity.lastSyncedAt.toISOString(),
+  };
+}
 
 export interface StudioDraftView {
   title: string;
@@ -49,7 +101,7 @@ export interface StudioStateView {
   undoableTurnId: string | null;
   activeTurn: StudioActiveTurnView | null;
   activePublication: StudioActivePublicationView | null;
-  issue: null;
+  issue: IssueSummaryView | null;
 }
 
 export interface PlanMessageView {

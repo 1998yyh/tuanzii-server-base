@@ -185,6 +185,12 @@ export class BaseQueryUpdatePlansDto {
   @Transform(parseStrictBoolean)
   @IsBoolean({ message: 'archived 必须为 true 或 false' })
   archived?: boolean;
+
+  @ApiPropertyOptional({ description: '是否已关联 GitHub Issue' })
+  @IsOptional()
+  @Transform(parseStrictBoolean)
+  @IsBoolean({ message: 'hasIssue 必须为 true 或 false' })
+  hasIssue?: boolean;
 }
 
 export class QueryUpdatePlansDto extends BaseQueryUpdatePlansDto {

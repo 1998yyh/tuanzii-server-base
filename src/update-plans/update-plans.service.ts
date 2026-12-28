@@ -11,6 +11,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { DataSource, EntityManager, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { AdminUpdatePlan } from './entities/admin-update-plan.entity';
 import { AdminUpdatePlanWorkspace } from './entities/admin-update-plan-workspace.entity';
+import { AdminUpdatePlanRepoDefault } from './entities/admin-update-plan-repo-default.entity';
+import { AdminUpdatePlanIssue } from './entities/admin-update-plan-issue.entity';
 import {
   BaseQueryUpdatePlansDto,
   CreateUpdatePlanDto,
@@ -21,11 +23,11 @@ import {
 import {
   DEFAULT_BOARD_STAGES,
   DEFAULT_PROJECT,
-  PRESET_PROJECTS,
   UPDATE_PLAN_STAGES,
   UpdatePlanLevel,
   UpdatePlanStage,
 } from './update-plans.constants';
+import { IssueSummaryView, projectIssueSummary } from './studio/studio.types';
 
 export interface PlanSummaryView {
   id: string;
@@ -39,8 +41,9 @@ export interface PlanSummaryView {
   createdAt: string;
   updatedAt: string;
   excerpt: string;
-  issue?: null;
+  issue?: IssueSummaryView | null;
   hasConversation?: boolean;
+  hasPendingPublication?: boolean;
 }
 
 export interface PlanDetailView {
@@ -57,8 +60,9 @@ export interface PlanDetailView {
   raw: string;
   goal: string;
   criteria: string;
-  issue?: null;
+  issue?: IssueSummaryView | null;
   hasConversation?: boolean;
+  hasPendingPublication?: boolean;
 }
 
 export type StageCounts = Record<UpdatePlanStage, number>;
@@ -99,6 +103,7 @@ interface NormalizedFilters {
   stage: UpdatePlanStage | null;
   level: UpdatePlanLevel | null;
   targetVersion: string | null;
+  hasIssue: boolean | null;
 }
 
 interface CursorPayload {
@@ -119,6 +124,12 @@ export class UpdatePlansService {
     @Optional()
     @InjectRepository(AdminUpdatePlanWorkspace)
     private readonly workspaceRepo?: Repository<AdminUpdatePlanWorkspace>,
+    @Optional()
+    @InjectRepository(AdminUpdatePlanRepoDefault)
+    private readonly repoDefaultRepo?: Repository<AdminUpdatePlanRepoDefault>,
+    @Optional()
+    @InjectRepository(AdminUpdatePlanIssue)
+    private readonly issueRepo?: Repository<AdminUpdatePlanIssue>,
   ) {}
 
   async create(userId: string, dto: CreateUpdatePlanDto): Promise<CreatePlanResult> {
@@ -203,7 +214,7 @@ export class UpdatePlansService {
       const repo = manager ? manager.getRepository(AdminUpdatePlan) : this.planRepo;
       const [counts, projects, versions, rows] = await Promise.all([
         this.queryStageCounts(repo, userId, filters),
-        this.queryProjects(repo, userId),
+        this.queryProjects(repo, userId, manager),
         this.queryVersions(repo, userId),
         this.queryPageRows(repo, userId, filters, limit, decodedCursor),
       ]);
@@ -213,18 +224,20 @@ export class UpdatePlansService {
       const last = slice.at(-1);
       const nextCursor = hasMore && last ? this.encodeCursor(last, filterHash) : null;
       const total = filters.stage ? counts[filters.stage] : this.sumCounts(counts);
-      const conversationSet = await this.findConversationSet(
-        userId,
-        slice.map((item) => item.id),
-        manager,
-      );
+      const pageIds = slice.map((item) => item.id);
+      const [workspaceFlags, issueMap] = await Promise.all([
+        this.findWorkspaceFlags(userId, pageIds, manager),
+        this.findIssueMap(userId, pageIds, manager),
+      ]);
 
       return {
         total,
         counts,
         projects,
         versions,
-        items: slice.map((item) => this.toSummaryView(item, conversationSet.has(item.id))),
+        items: slice.map((item) =>
+          this.toSummaryView(item, workspaceFlags.get(item.id), issueMap.get(item.id) ?? null),
+        ),
         nextCursor,
       };
     };
@@ -240,7 +253,7 @@ export class UpdatePlansService {
       const repo = manager ? manager.getRepository(AdminUpdatePlan) : this.planRepo;
       const [counts, projects, versions] = await Promise.all([
         this.queryStageCounts(repo, userId, filters),
-        this.queryProjects(repo, userId),
+        this.queryProjects(repo, userId, manager),
         this.queryVersions(repo, userId),
       ]);
 
@@ -268,12 +281,17 @@ export class UpdatePlansService {
       );
 
       const allIds = rawLanes.flatMap((lane) => lane.slice.map((item) => item.id));
-      const conversationSet = await this.findConversationSet(userId, allIds, manager);
+      const [workspaceFlags, issueMap] = await Promise.all([
+        this.findWorkspaceFlags(userId, allIds, manager),
+        this.findIssueMap(userId, allIds, manager),
+      ]);
 
       const lanes = rawLanes.map((lane) => ({
         stage: lane.stage,
         total: lane.total,
-        items: lane.slice.map((item) => this.toSummaryView(item, conversationSet.has(item.id))),
+        items: lane.slice.map((item) =>
+          this.toSummaryView(item, workspaceFlags.get(item.id), issueMap.get(item.id) ?? null),
+        ),
         nextCursor: lane.nextCursor,
       }));
 
@@ -295,8 +313,11 @@ export class UpdatePlansService {
     if (!plan) {
       throw new NotFoundException('更新计划不存在');
     }
-    const conversationSet = await this.findConversationSet(userId, [plan.id]);
-    return this.toDetailView(plan, conversationSet.has(plan.id));
+    const [workspaceFlags, issueMap] = await Promise.all([
+      this.findWorkspaceFlags(userId, [plan.id]),
+      this.findIssueMap(userId, [plan.id]),
+    ]);
+    return this.toDetailView(plan, workspaceFlags.get(plan.id), issueMap.get(plan.id) ?? null);
   }
 
   async update(userId: string, id: string, dto: UpdateUpdatePlanDto): Promise<PlanDetailView> {
@@ -384,8 +405,15 @@ export class UpdatePlansService {
         archived: updated.archivedAt !== null,
       });
 
-      const conversationSet = await this.findConversationSet(userId, [updated.id], manager);
-      return this.toDetailView(updated, conversationSet.has(updated.id));
+      const [workspaceFlags, issueMap] = await Promise.all([
+        this.findWorkspaceFlags(userId, [updated.id], manager),
+        this.findIssueMap(userId, [updated.id], manager),
+      ]);
+      return this.toDetailView(
+        updated,
+        workspaceFlags.get(updated.id),
+        issueMap.get(updated.id) ?? null,
+      );
     };
 
     if (this.dataSource) {
@@ -408,8 +436,18 @@ export class UpdatePlansService {
     if (existing.createDigest !== incomingDigest) {
       throw new ConflictException('该创建请求号已被用于不同内容，请重新提交');
     }
-    const conversationSet = await this.findConversationSet(existing.userId, [existing.id]);
-    return { created: false, plan: this.toDetailView(existing, conversationSet.has(existing.id)) };
+    const [workspaceFlags, issueMap] = await Promise.all([
+      this.findWorkspaceFlags(existing.userId, [existing.id]),
+      this.findIssueMap(existing.userId, [existing.id]),
+    ]);
+    return {
+      created: false,
+      plan: this.toDetailView(
+        existing,
+        workspaceFlags.get(existing.id),
+        issueMap.get(existing.id) ?? null,
+      ),
+    };
   }
 
   private normalizeRaw(raw: string): string {
@@ -469,6 +507,7 @@ export class UpdatePlansService {
       stage: query.stage ?? null,
       level: query.level ?? null,
       targetVersion: query.targetVersion?.trim() || null,
+      hasIssue: query.hasIssue ?? null,
     };
   }
 
@@ -551,13 +590,47 @@ export class UpdatePlansService {
         targetVersion: filters.targetVersion,
       });
     }
+    if (filters.hasIssue === true) {
+      qb.andWhere(
+        'EXISTS (SELECT 1 FROM admin_update_plan_issues p_iss WHERE p_iss.plan_id = plan.id AND p_iss.user_id = :userId)',
+        { userId },
+      );
+    } else if (filters.hasIssue === false) {
+      qb.andWhere(
+        'NOT EXISTS (SELECT 1 FROM admin_update_plan_issues p_iss WHERE p_iss.plan_id = plan.id AND p_iss.user_id = :userId)',
+        { userId },
+      );
+    }
     if (filters.q) {
       const escaped = filters.q.replace(/!/g, '!!').replace(/%/g, '!%').replace(/_/g, '!_');
       const pattern = `%${escaped}%`;
-      qb.andWhere(
-        "(plan.title LIKE :q ESCAPE '!' OR plan.raw LIKE :q ESCAPE '!' OR plan.goal LIKE :q ESCAPE '!' OR plan.criteria LIKE :q ESCAPE '!' OR plan.project LIKE :q ESCAPE '!' OR plan.target_version LIKE :q ESCAPE '!')",
-        { q: pattern },
-      );
+      const hashNumMatch = /^#([1-9]\d*)$/.exec(filters.q);
+      const qualifiedMatch = /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#([1-9]\d*)$/.exec(filters.q);
+      if (qualifiedMatch) {
+        qb.andWhere(
+          "(plan.title LIKE :q ESCAPE '!' OR plan.raw LIKE :q ESCAPE '!' OR plan.goal LIKE :q ESCAPE '!' OR plan.criteria LIKE :q ESCAPE '!' OR plan.project LIKE :q ESCAPE '!' OR plan.target_version LIKE :q ESCAPE '!' OR EXISTS (SELECT 1 FROM admin_update_plan_issues p_iss WHERE p_iss.plan_id = plan.id AND p_iss.user_id = :userId AND p_iss.sync_status <> 'inaccessible' AND LOWER(p_iss.repository_name) = :qIssueRepo AND p_iss.issue_number = :qIssueNum))",
+          {
+            q: pattern,
+            userId,
+            qIssueRepo: qualifiedMatch[1].toLowerCase(),
+            qIssueNum: Number(qualifiedMatch[2]),
+          },
+        );
+      } else if (hashNumMatch) {
+        qb.andWhere(
+          "(plan.title LIKE :q ESCAPE '!' OR plan.raw LIKE :q ESCAPE '!' OR plan.goal LIKE :q ESCAPE '!' OR plan.criteria LIKE :q ESCAPE '!' OR plan.project LIKE :q ESCAPE '!' OR plan.target_version LIKE :q ESCAPE '!' OR EXISTS (SELECT 1 FROM admin_update_plan_issues p_iss WHERE p_iss.plan_id = plan.id AND p_iss.user_id = :userId AND p_iss.sync_status <> 'inaccessible' AND p_iss.issue_number = :qIssueNum))",
+          {
+            q: pattern,
+            userId,
+            qIssueNum: Number(hashNumMatch[1]),
+          },
+        );
+      } else {
+        qb.andWhere(
+          "(plan.title LIKE :q ESCAPE '!' OR plan.raw LIKE :q ESCAPE '!' OR plan.goal LIKE :q ESCAPE '!' OR plan.criteria LIKE :q ESCAPE '!' OR plan.project LIKE :q ESCAPE '!' OR plan.target_version LIKE :q ESCAPE '!' OR EXISTS (SELECT 1 FROM admin_update_plan_issues p_iss WHERE p_iss.plan_id = plan.id AND p_iss.user_id = :userId AND p_iss.sync_status <> 'inaccessible' AND (p_iss.issue_title LIKE :q ESCAPE '!' OR p_iss.repository_name LIKE :q ESCAPE '!')))",
+          { q: pattern, userId },
+        );
+      }
     }
     if (includeStage && filters.stage) {
       qb.andWhere('plan.stage = :stage', { stage: filters.stage });
@@ -597,7 +670,18 @@ export class UpdatePlansService {
   private async queryProjects(
     repo: Repository<AdminUpdatePlan>,
     userId: string,
+    manager?: EntityManager,
   ): Promise<string[]> {
+    const defaultRepo = manager
+      ? manager.getRepository(AdminUpdatePlanRepoDefault)
+      : this.repoDefaultRepo;
+    const configured = defaultRepo
+      ? await defaultRepo.find({
+          where: { userId },
+          order: { createdAt: 'ASC', project: 'ASC' },
+        })
+      : [];
+
     const rows = await repo
       .createQueryBuilder('plan')
       .select('DISTINCT plan.project', 'project')
@@ -605,12 +689,20 @@ export class UpdatePlansService {
       .orderBy('plan.project', 'ASC')
       .getRawMany<{ project: string }>();
 
-    const result: string[] = [...PRESET_PROJECTS];
-    const seen = new Set<string>(result);
+    const result: string[] = [];
+    const seen = new Set<string>();
+    for (const item of configured) {
+      const name = item.project?.trim();
+      if (name && name !== DEFAULT_PROJECT && !seen.has(name)) {
+        seen.add(name);
+        result.push(name);
+      }
+    }
     for (const row of rows) {
-      if (row.project && !seen.has(row.project)) {
-        seen.add(row.project);
-        result.push(row.project);
+      const name = row.project?.trim();
+      if (name && name !== DEFAULT_PROJECT && !seen.has(name)) {
+        seen.add(name);
+        result.push(name);
       }
     }
     return result;
@@ -663,26 +755,51 @@ export class UpdatePlansService {
     return counts.inbox + counts.planned + counts.in_progress + counts.released + counts.paused;
   }
 
-  private async findConversationSet(
+  private async findWorkspaceFlags(
     userId: string,
     planIds: string[],
     manager?: EntityManager,
-  ): Promise<Set<string>> {
-    if (!planIds.length) return new Set();
+  ): Promise<Map<string, { hasConversation: boolean; hasPendingPublication: boolean }>> {
     const repo = manager ? manager.getRepository(AdminUpdatePlanWorkspace) : this.workspaceRepo;
-    if (!repo) return new Set();
+    if (!repo || !planIds.length) return new Map();
     const rows = await repo.find({
       where: { userId, planId: In(planIds) },
-      select: { planId: true, nextSeq: true },
+      select: { planId: true, nextSeq: true, activePublicationId: true },
     });
-    const set = new Set<string>();
-    for (const row of rows) {
-      if (row.nextSeq > 1) set.add(row.planId);
-    }
-    return set;
+    return new Map(
+      rows.map((row) => [
+        row.planId,
+        {
+          hasConversation: row.nextSeq > 1,
+          hasPendingPublication: Boolean(row.activePublicationId),
+        },
+      ]),
+    );
   }
 
-  private toSummaryView(plan: AdminUpdatePlan, hasConversation = false): PlanSummaryView {
+  private async findIssueMap(
+    userId: string,
+    planIds: string[],
+    manager?: EntityManager,
+  ): Promise<Map<string, IssueSummaryView>> {
+    const map = new Map<string, IssueSummaryView>();
+    if (!planIds.length) return map;
+    const repo = manager ? manager.getRepository(AdminUpdatePlanIssue) : this.issueRepo;
+    if (!repo) return map;
+    const rows = await repo.find({
+      where: { userId, planId: In(planIds) },
+    });
+    for (const row of rows) {
+      map.set(row.planId, projectIssueSummary(row));
+    }
+    return map;
+  }
+
+  private toSummaryView(
+    plan: AdminUpdatePlan,
+    flags?: { hasConversation: boolean; hasPendingPublication: boolean },
+    issue: IssueSummaryView | null = null,
+  ): PlanSummaryView {
     const excerptSource = (plan.goal.trim() || plan.raw.trim()).replace(/\s+/g, ' ');
     return {
       id: plan.id,
@@ -696,12 +813,17 @@ export class UpdatePlansService {
       createdAt: plan.createdAt.toISOString(),
       updatedAt: plan.updatedAt.toISOString(),
       excerpt: excerptSource.slice(0, 160),
-      issue: null,
-      hasConversation,
+      issue,
+      hasConversation: flags?.hasConversation ?? false,
+      hasPendingPublication: flags?.hasPendingPublication ?? false,
     };
   }
 
-  private toDetailView(plan: AdminUpdatePlan, hasConversation = false): PlanDetailView {
+  private toDetailView(
+    plan: AdminUpdatePlan,
+    flags?: { hasConversation: boolean; hasPendingPublication: boolean },
+    issue: IssueSummaryView | null = null,
+  ): PlanDetailView {
     return {
       id: plan.id,
       revision: plan.revision,
@@ -716,8 +838,9 @@ export class UpdatePlansService {
       raw: plan.raw,
       goal: plan.goal,
       criteria: plan.criteria,
-      issue: null,
-      hasConversation,
+      issue,
+      hasConversation: flags?.hasConversation ?? false,
+      hasPendingPublication: flags?.hasPendingPublication ?? false,
     };
   }
 

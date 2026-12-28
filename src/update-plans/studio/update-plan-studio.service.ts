@@ -16,6 +16,10 @@ import {
   InteractionPayload,
   OptionId,
 } from '../entities/admin-update-plan-message.entity';
+import { AdminUpdatePlanIssue } from '../entities/admin-update-plan-issue.entity';
+import { AdminUpdatePlanPublication } from '../entities/admin-update-plan-publication.entity';
+import { AdminUpdatePlanRepoDefault } from '../entities/admin-update-plan-repo-default.entity';
+import { AdminUpdatePlanRepository } from '../entities/admin-update-plan-repository.entity';
 import {
   FinishTurnDto,
   QueryStudioDto,
@@ -28,16 +32,19 @@ import {
 } from '../dto/update-plan-studio.dto';
 import { DEFAULT_PROJECT } from '../update-plans.constants';
 import { StudioHttpException } from './studio-errors';
-import type {
+import {
   BeginTurnResultView,
+  IssueSummaryView,
   PlanMessageView,
   PromptContextHistoryItem,
   PromptContextView,
+  StudioActivePublicationView,
   StudioDraftView,
   StudioPageView,
   StudioReselectView,
   StudioStateView,
   TurnResultView,
+  projectIssueSummary,
 } from './studio.types';
 
 const TURN_LEASE_MS = 60_000;
@@ -77,11 +84,24 @@ export class UpdatePlanStudioService {
     private readonly messageRepo: Repository<AdminUpdatePlanMessage>,
     @Optional()
     private readonly dataSource?: DataSource,
+    @Optional()
+    @InjectRepository(AdminUpdatePlanIssue)
+    private readonly issueRepo?: Repository<AdminUpdatePlanIssue>,
+    @Optional()
+    @InjectRepository(AdminUpdatePlanPublication)
+    private readonly publicationRepo?: Repository<AdminUpdatePlanPublication>,
+    @Optional()
+    @InjectRepository(AdminUpdatePlanRepoDefault)
+    private readonly repoDefaultRepo?: Repository<AdminUpdatePlanRepoDefault>,
+    @Optional()
+    @InjectRepository(AdminUpdatePlanRepository)
+    private readonly githubRepoRepo?: Repository<AdminUpdatePlanRepository>,
   ) {}
 
   async getStudio(userId: string, planId: string, query: QueryStudioDto): Promise<StudioPageView> {
     const limit = query.limit ?? DEFAULT_PAGE_LIMIT;
     await this.reclaimExpiredActiveTurnIfNeeded(userId, planId);
+    await this.reclaimExpiredActivePublicationIfNeeded(userId, planId);
 
     const run = async (manager?: EntityManager): Promise<StudioPageView> => {
       const repos = this.getRepos(manager);
@@ -93,7 +113,7 @@ export class UpdatePlanStudioService {
       const workspace = await repos.workspace.findOne({ where: { planId, userId } });
       if (!workspace) {
         return {
-          state: this.buildVirtualState(plan),
+          state: await this.buildVirtualStateWithLookup(repos, plan),
           messages: [],
           nextBeforeSeq: null,
         };
@@ -136,7 +156,10 @@ export class UpdatePlanStudioService {
 
       if (workspace) {
         await this.expireTurnInTx(repos, workspace, now);
+        await this.expirePublicationInTx(repos, workspace, now);
       }
+
+      await this.assertNotLinked(repos, userId, planId, plan.revision, workspace?.version ?? 0);
 
       if (workspace?.activeTurnId || workspace?.activePublicationId) {
         throw new StudioHttpException(
@@ -223,6 +246,19 @@ export class UpdatePlanStudioService {
         );
       }
 
+      if (normalizedRepoId !== null && repos.githubRepo) {
+        const repoExists = await repos.githubRepo.findOne({
+          where: { userId, repositoryId: normalizedRepoId },
+        });
+        if (!repoExists) {
+          throw new StudioHttpException(
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            'VALIDATION_ERROR',
+            '所选仓库未添加或不属于当前账号',
+          );
+        }
+      }
+
       if (!workspace) {
         const initialDraft = this.buildInitialDraft(plan);
         const textEdited =
@@ -276,6 +312,7 @@ export class UpdatePlanStudioService {
 
   async getTurn(userId: string, planId: string, clientRequestId: string): Promise<TurnResultView> {
     await this.reclaimExpiredActiveTurnIfNeeded(userId, planId);
+    await this.reclaimExpiredActivePublicationIfNeeded(userId, planId);
 
     return this.runReadTransaction(async (manager) => {
       const repos = this.getRepos(manager);
@@ -294,7 +331,7 @@ export class UpdatePlanStudioService {
       const workspace = await repos.workspace.findOne({ where: { planId, userId } });
       const state = workspace
         ? await this.buildStudioState(repos, plan, workspace)
-        : this.buildVirtualState(plan);
+        : await this.buildVirtualStateWithLookup(repos, plan);
       const messages = await this.loadTurnMessages(repos, planId, turn);
 
       return this.toTurnResultView(turn, messages, state);
@@ -318,6 +355,8 @@ export class UpdatePlanStudioService {
       }
 
       await this.expireTurnInTx(repos, workspace, now);
+      await this.expirePublicationInTx(repos, workspace, now);
+      await this.assertNotLinked(repos, userId, planId, plan.revision, workspace.version);
 
       if (workspace.activeTurnId || workspace.activePublicationId) {
         throw new StudioHttpException(
@@ -407,6 +446,7 @@ export class UpdatePlanStudioService {
 
         if (workspace) {
           await this.expireTurnInTx(repos, workspace, now);
+          await this.expirePublicationInTx(repos, workspace, now);
         }
 
         // 先查同一账号、同一请求号的既有轮次（幂等重放优先于版本校验）
@@ -423,6 +463,8 @@ export class UpdatePlanStudioService {
             requestDigest,
           );
         }
+
+        await this.assertNotLinked(repos, userId, planId, plan.revision, workspace?.version ?? 0);
 
         if (workspace?.activeTurnId || workspace?.activePublicationId) {
           throw new StudioHttpException(
@@ -453,7 +495,12 @@ export class UpdatePlanStudioService {
         }
 
         if (!workspace) {
-          const initialDraft = this.buildInitialDraft(plan);
+          const defaultRepositoryId = await this.resolveDefaultRepositoryId(
+            repos,
+            userId,
+            plan.project,
+          );
+          const initialDraft = this.buildInitialDraft(plan, defaultRepositoryId);
           workspace = repos.workspace.create({
             planId: plan.id,
             userId,
@@ -461,7 +508,7 @@ export class UpdatePlanStudioService {
             nextSeq: 1,
             draftTitle: initialDraft.title,
             draftBody: initialDraft.body,
-            draftRepositoryId: null,
+            draftRepositoryId: defaultRepositoryId,
             draftLabel: null,
             manual: 0,
             openQuestionId: null,
@@ -833,6 +880,14 @@ export class UpdatePlanStudioService {
       workspace: manager ? manager.getRepository(AdminUpdatePlanWorkspace) : this.workspaceRepo,
       turn: manager ? manager.getRepository(AdminUpdatePlanTurn) : this.turnRepo,
       message: manager ? manager.getRepository(AdminUpdatePlanMessage) : this.messageRepo,
+      issue: manager ? manager.getRepository(AdminUpdatePlanIssue) : this.issueRepo,
+      publication: manager
+        ? manager.getRepository(AdminUpdatePlanPublication)
+        : this.publicationRepo,
+      repoDefault: manager
+        ? manager.getRepository(AdminUpdatePlanRepoDefault)
+        : this.repoDefaultRepo,
+      githubRepo: manager ? manager.getRepository(AdminUpdatePlanRepository) : this.githubRepoRepo,
     };
   }
 
@@ -883,7 +938,7 @@ export class UpdatePlanStudioService {
     }
     const state = workspace
       ? await this.buildStudioState(repos, plan, workspace)
-      : this.buildVirtualState(plan);
+      : await this.buildVirtualStateWithLookup(repos, plan);
     const messages = await this.loadTurnMessages(repos, planId, existingTurn);
     return {
       action: 'replay',
@@ -1036,6 +1091,114 @@ export class UpdatePlanStudioService {
     });
   }
 
+  private async assertNotLinked(
+    repos: ReturnType<UpdatePlanStudioService['getRepos']>,
+    userId: string,
+    planId: string,
+    revision: number,
+    version: number,
+  ): Promise<void> {
+    if (!repos.issue) return;
+    const linked = await repos.issue.findOne({ where: { userId, planId } });
+    if (linked) {
+      throw new StudioHttpException(
+        HttpStatus.CONFLICT,
+        'ALREADY_LINKED',
+        '当前计划已关联 GitHub Issue，如需继续修改草稿或对话请先解除关联',
+        { revision, version },
+      );
+    }
+  }
+
+  private async resolveDefaultRepositoryId(
+    repos: ReturnType<UpdatePlanStudioService['getRepos']>,
+    userId: string,
+    project: string,
+  ): Promise<string | null> {
+    if (!repos.repoDefault || !repos.githubRepo) return null;
+    const def = await repos.repoDefault.findOne({ where: { userId, project } });
+    if (!def?.repositoryId) return null;
+    const existingRepo = await repos.githubRepo.findOne({
+      where: { userId, repositoryId: def.repositoryId },
+    });
+    return existingRepo ? existingRepo.repositoryId : null;
+  }
+
+  private async reclaimExpiredActivePublicationIfNeeded(
+    userId: string,
+    planId: string,
+  ): Promise<void> {
+    if (!this.publicationRepo) return;
+    const ws = await this.workspaceRepo.findOne({ where: { planId, userId } });
+    if (!ws?.activePublicationId) return;
+    const pub = await this.publicationRepo.findOne({
+      where: { id: ws.activePublicationId, userId, planId },
+    });
+    const now = new Date();
+    const needExpire =
+      !pub ||
+      (pub.status === 'sending' && pub.leaseUntil.getTime() <= now.getTime()) ||
+      (pub.status !== 'sending' && pub.status !== 'unknown');
+    if (!needExpire) return;
+
+    await this.runWriteTransaction(async (manager) => {
+      const repos = this.getRepos(manager);
+      await repos.plan.findOne({
+        where: { id: planId, userId },
+        ...(this.dataSource ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+      });
+      const lockedWs = await this.lockWorkspace(repos.workspace, userId, planId);
+      if (lockedWs) {
+        await this.expirePublicationInTx(repos, lockedWs, new Date());
+      }
+    });
+  }
+
+  private async expirePublicationInTx(
+    repos: ReturnType<UpdatePlanStudioService['getRepos']>,
+    workspace: AdminUpdatePlanWorkspace,
+    now: Date,
+  ): Promise<void> {
+    if (!workspace.activePublicationId || !repos.publication) return;
+    const pub = await repos.publication.findOne({
+      where: {
+        id: workspace.activePublicationId,
+        userId: workspace.userId,
+        planId: workspace.planId,
+      },
+      ...(this.dataSource ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+    });
+
+    if (!pub) {
+      workspace.activePublicationId = null;
+      workspace.version += 1;
+      workspace.updatedAt = now;
+      await repos.workspace.save(workspace);
+      return;
+    }
+
+    if (pub.status === 'sending' && pub.leaseUntil.getTime() <= now.getTime()) {
+      // 超期仅转为 unknown，保留 activePublicationId 锁，绝不自动释放或重发
+      pub.status = 'unknown';
+      pub.errorCode = pub.errorCode ?? 'PUBLICATION_LEASE_EXPIRED';
+      pub.updatedAt = now;
+      await repos.publication.save(pub);
+      this.logger.warn({
+        event: 'update_plan_publication.lease_expired',
+        planId: workspace.planId,
+        publicationId: pub.id,
+      });
+      return;
+    }
+
+    if (pub.status !== 'sending' && pub.status !== 'unknown') {
+      workspace.activePublicationId = null;
+      workspace.version += 1;
+      workspace.updatedAt = now;
+      await repos.workspace.save(workspace);
+    }
+  }
+
   private async clearTurnSnapshot(
     repo: Repository<AdminUpdatePlanTurn>,
     userId: string,
@@ -1049,7 +1212,10 @@ export class UpdatePlanStudioService {
     }
   }
 
-  private buildInitialDraft(plan: AdminUpdatePlan): StudioDraftView {
+  private buildInitialDraft(
+    plan: AdminUpdatePlan,
+    defaultRepositoryId: string | null = null,
+  ): StudioDraftView {
     const goal = plan.goal.trim();
     const criteria = plan.criteria.trim();
     const sections: string[] = [];
@@ -1070,8 +1236,34 @@ export class UpdatePlanStudioService {
     return {
       title: plan.title,
       body: body.slice(0, 16000),
-      repositoryId: null,
+      repositoryId: defaultRepositoryId,
       label: null,
+    };
+  }
+
+  private async buildVirtualStateWithLookup(
+    repos: ReturnType<UpdatePlanStudioService['getRepos']>,
+    plan: AdminUpdatePlan,
+  ): Promise<StudioStateView> {
+    const [defaultRepositoryId, issueRow] = await Promise.all([
+      this.resolveDefaultRepositoryId(repos, plan.userId, plan.project),
+      repos.issue
+        ? repos.issue.findOne({ where: { userId: plan.userId, planId: plan.id } })
+        : Promise.resolve(null),
+    ]);
+    return {
+      planId: plan.id,
+      revision: plan.revision,
+      version: 0,
+      draft: this.buildInitialDraft(plan, defaultRepositoryId),
+      manual: false,
+      openQuestion: null,
+      reselect: null,
+      pendingSuggestion: null,
+      undoableTurnId: null,
+      activeTurn: null,
+      activePublication: null,
+      issue: issueRow ? projectIssueSummary(issueRow) : null,
     };
   }
 
@@ -1162,6 +1354,31 @@ export class UpdatePlanStudioService {
       }
     }
 
+    let activePublication: StudioActivePublicationView | null = null;
+    if (workspace.activePublicationId && repos.publication) {
+      const pub = await repos.publication.findOne({
+        where: { id: workspace.activePublicationId, userId: plan.userId, planId: plan.id },
+      });
+      if (pub && (pub.status === 'sending' || pub.status === 'unknown')) {
+        activePublication = {
+          clientRequestId: pub.clientRequestId,
+          status: pub.status,
+        };
+      }
+    }
+
+    let issue: IssueSummaryView | null = null;
+    if (repos.issue) {
+      const issueRow = await repos.issue.findOne({
+        where: { userId: plan.userId, planId: plan.id },
+      });
+      if (issueRow) {
+        issue = projectIssueSummary(issueRow);
+      }
+    }
+
+    const lockedByIssueOrPub = Boolean(issue || activePublication);
+
     return {
       planId: plan.id,
       revision: plan.revision,
@@ -1173,13 +1390,13 @@ export class UpdatePlanStudioService {
         label: workspace.draftLabel,
       },
       manual: Boolean(workspace.manual),
-      openQuestion,
-      reselect,
-      pendingSuggestion,
-      undoableTurnId: activeTurn ? null : workspace.undoableTurnId,
+      openQuestion: lockedByIssueOrPub ? null : openQuestion,
+      reselect: lockedByIssueOrPub ? null : reselect,
+      pendingSuggestion: lockedByIssueOrPub ? null : pendingSuggestion,
+      undoableTurnId: activeTurn || lockedByIssueOrPub ? null : workspace.undoableTurnId,
       activeTurn,
-      activePublication: null,
-      issue: null,
+      activePublication,
+      issue,
     };
   }
 

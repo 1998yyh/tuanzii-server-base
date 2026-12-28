@@ -139,11 +139,12 @@ export class UpdatePlanStudioExceptionFilter implements ExceptionFilter {
       return;
     }
 
-    this.logger.error(
-      `未处理的工作区异常 requestId=${requestId}: ${
-        exception instanceof Error ? exception.message : 'unknown'
-      }`,
-    );
+    // 数据库或上游异常的 message 可能含令牌、原话或草稿，日志仅保留分类与请求号。
+    this.logger.error({
+      event: 'update_plan.workspace_failed',
+      requestId,
+      errorType: exception instanceof Error ? exception.name : 'unknown',
+    });
     const payload: StudioErrorPayload = {
       code: 'INTERNAL_ERROR',
       message: '服务暂时不可用，请稍后重试',

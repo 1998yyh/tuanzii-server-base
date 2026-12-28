@@ -7,6 +7,10 @@ import { AdminUpdatePlan } from '../../src/update-plans/entities/admin-update-pl
 import { AdminUpdatePlanWorkspace } from '../../src/update-plans/entities/admin-update-plan-workspace.entity';
 import { AdminUpdatePlanTurn } from '../../src/update-plans/entities/admin-update-plan-turn.entity';
 import { AdminUpdatePlanMessage } from '../../src/update-plans/entities/admin-update-plan-message.entity';
+import { AdminUpdatePlanIssue } from '../../src/update-plans/entities/admin-update-plan-issue.entity';
+import { AdminUpdatePlanPublication } from '../../src/update-plans/entities/admin-update-plan-publication.entity';
+import { AdminUpdatePlanRepoDefault } from '../../src/update-plans/entities/admin-update-plan-repo-default.entity';
+import { AdminUpdatePlanRepository } from '../../src/update-plans/entities/admin-update-plan-repository.entity';
 import { SaveStudioDto, SubmitTurnDto } from '../../src/update-plans/dto/update-plan-studio.dto';
 import { UpdatePlanStudioService } from '../../src/update-plans/studio/update-plan-studio.service';
 import { UpdatePlansService } from '../../src/update-plans/update-plans.service';
@@ -135,12 +139,20 @@ describe('UpdatePlanStudioService', () => {
     const workspaceRepo = createMemoryRepo<AdminUpdatePlanWorkspace>('planId');
     const turnRepo = createMemoryRepo<AdminUpdatePlanTurn>('id');
     const messageRepo = createMemoryRepo<AdminUpdatePlanMessage>('id');
+    const issueRepo = createMemoryRepo<AdminUpdatePlanIssue>('id');
+    const publicationRepo = createMemoryRepo<AdminUpdatePlanPublication>('id');
+    const repoDefaultRepo = createMemoryRepo<AdminUpdatePlanRepoDefault>('project');
+    const githubRepoRepo = createMemoryRepo<AdminUpdatePlanRepository>('repositoryId');
 
     const repoMap = new Map<unknown, ReturnType<typeof createMemoryRepo<any>>>([
       [AdminUpdatePlan, planRepo],
       [AdminUpdatePlanWorkspace, workspaceRepo],
       [AdminUpdatePlanTurn, turnRepo],
       [AdminUpdatePlanMessage, messageRepo],
+      [AdminUpdatePlanIssue, issueRepo],
+      [AdminUpdatePlanPublication, publicationRepo],
+      [AdminUpdatePlanRepoDefault, repoDefaultRepo],
+      [AdminUpdatePlanRepository, githubRepoRepo],
     ]);
 
     const txHistory: Array<{ isolationLevel: string; committed: boolean }> = [];

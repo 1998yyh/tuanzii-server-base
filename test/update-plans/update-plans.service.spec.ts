@@ -437,5 +437,116 @@ describe('UpdatePlansService', () => {
       'released',
       'paused',
     ]);
+    // 移除 PRESET_PROJECTS 后，projects 仅返回实际存在的非「未分类」项目
+    expect(boardWithPaused.projects).toEqual(['Agent', '团子 Admin']);
+  });
+});
+
+describe('UpdatePlansService 自定义项目与 Issue 过滤', () => {
+  const adminA = '11111111-1111-4111-8111-111111111111';
+  const req1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const req2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+  it('projects 合并自定义配置与历史计划（排除写死预设），hasIssue 与 #编号搜索排除 inaccessible 私有快照', async () => {
+    const planRepo = createInMemoryPlanRepo();
+    const capturedConds: Array<{ sql: string; params: Record<string, unknown> }> = [];
+    const origCreateQb = planRepo.createQueryBuilder;
+    planRepo.createQueryBuilder = jest.fn(() => {
+      const qb = origCreateQb();
+      const origAndWhere = qb.andWhere.bind(qb);
+      qb.andWhere = (sql: string, params: Record<string, unknown> = {}) => {
+        capturedConds.push({ sql, params });
+        return origAndWhere(sql, params);
+      };
+      return qb;
+    });
+
+    const repoDefaults = [
+      {
+        userId: adminA,
+        project: '小程序',
+        repositoryId: null,
+        version: 1,
+        createdAt: new Date('2026-12-25T01:00:00.000Z'),
+        updatedAt: new Date('2026-12-25T01:00:00.000Z'),
+      },
+    ];
+    const issues = [
+      {
+        id: '11111111-2222-4333-8444-555555555555',
+        userId: adminA,
+        planId: '',
+        source: 'existing',
+        repositoryId: '100001',
+        repositoryName: '1998yyh/tuanzi-admin',
+        githubIssueId: '9001',
+        issueNumber: 128,
+        issueTitle: '私有问题标题不应泄露',
+        issueState: 'open',
+        issueLabels: ['bug'],
+        htmlUrl: 'https://github.com/1998yyh/tuanzi-admin/issues/128',
+        remoteUpdatedAt: new Date('2026-12-25T02:00:00.000Z'),
+        etag: '"etag-1"',
+        syncVersion: 1,
+        syncStatus: 'inaccessible',
+        lastSyncedAt: new Date('2026-12-25T02:00:00.000Z'),
+        lastCheckedAt: new Date('2026-12-25T02:00:00.000Z'),
+        createdAt: new Date('2026-12-25T02:00:00.000Z'),
+      },
+    ];
+
+    const service = new UpdatePlansService(
+      planRepo as never,
+      undefined,
+      undefined,
+      { find: jest.fn(async () => repoDefaults) } as never,
+      {
+        find: jest.fn(async () => issues.filter((i) => i.planId)),
+      } as never,
+    );
+
+    const p1 = await service.create(adminA, {
+      clientRequestId: req1,
+      raw: '旧项目计划',
+      project: '历史项目',
+    });
+    issues[0].planId = p1.plan.id;
+
+    await service.create(adminA, {
+      clientRequestId: req2,
+      raw: '未分类计划',
+      project: '未分类',
+    });
+
+    const list = await service.list(adminA, { hasIssue: true, q: '#128' });
+    // projects 不再包含写死的「小肥鱼」「寻势」「Agent」
+    expect(list.projects).toEqual(['小程序', '历史项目']);
+    // SQL 必须携带 hasIssue EXISTS 与 sync_status <> 'inaccessible'
+    expect(
+      capturedConds.some((c) => c.sql.includes('EXISTS (SELECT 1 FROM admin_update_plan_issues')),
+    ).toBe(true);
+    expect(
+      capturedConds.some(
+        (c) => c.sql.includes("p_iss.sync_status <> 'inaccessible'") && c.params.qIssueNum === 128,
+      ),
+    ).toBe(true);
+
+    // 不带 q 过滤时核对失权私有快照摘要脱敏投影
+    const allList = await service.list(adminA, {});
+    const linkedItem = allList.items.find((i) => i.id === p1.plan.id);
+    expect(linkedItem?.issue).toEqual({
+      linkId: issues[0].id,
+      syncStatus: 'inaccessible',
+      lastSyncedAt: issues[0].lastSyncedAt.toISOString(),
+    });
+  });
+
+  it('hasIssue DTO 严格解析 true/false', async () => {
+    const ok = plainToInstance(QueryUpdatePlansDto, { hasIssue: 'true' });
+    expect(ok.hasIssue).toBe(true);
+    expect(await validate(ok)).toHaveLength(0);
+
+    const bad = plainToInstance(QueryUpdatePlansDto, { hasIssue: 'maybe' });
+    expect((await validate(bad)).length).toBeGreaterThan(0);
   });
 });
