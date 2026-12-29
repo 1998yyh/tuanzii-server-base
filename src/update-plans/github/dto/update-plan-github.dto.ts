@@ -57,7 +57,15 @@ export class AddGitHubRepositoryDto {
   input: string;
 }
 
-export class RemoveGitHubRepositoryDto {}
+export class RemoveGitHubRepositoryDto {
+  @ApiPropertyOptional({
+    description: '仅在不影响项目默认仓库、草稿或 Issue 时取消关联，否则返回 REPO_IN_USE',
+    example: true,
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  onlyIfUnused?: boolean;
+}
 
 export class ProjectDefaultItemDto {
   @ApiProperty({ description: '自定义项目名称（不可为「未分类」）' })

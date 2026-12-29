@@ -25,6 +25,7 @@ import {
   LookupIssuesDto,
   PublishPlanIssueDto,
   RefreshIssuesDto,
+  RemoveGitHubRepositoryDto,
   ResolvePublicationDto,
   SaveGitHubTokenDto,
   SaveProjectsAndDefaultsDto,
@@ -490,7 +491,11 @@ export class UpdatePlanGitHubService {
     return this.getSettings(userId);
   }
 
-  async removeRepository(userId: string, repositoryId: string): Promise<GitHubSettingsView> {
+  async removeRepository(
+    userId: string,
+    repositoryId: string,
+    dto: RemoveGitHubRepositoryDto = {},
+  ): Promise<GitHubSettingsView> {
     if (!/^[1-9][0-9]*$/.test(repositoryId)) {
       throw new StudioHttpException(HttpStatus.BAD_REQUEST, 'VALIDATION_ERROR', '仓库 ID 格式无效');
     }
@@ -498,11 +503,6 @@ export class UpdatePlanGitHubService {
     await this.runWriteTransaction(async (manager) => {
       const repos = this.getRepos(manager);
       const config = await this.lockConfig(repos.config, userId);
-      if (config) {
-        config.version += 1;
-        config.updatedAt = new Date();
-        await repos.config.save(config);
-      }
       const existing = await repos.githubRepo.findOne({
         where: { userId, repositoryId },
       });
@@ -510,42 +510,59 @@ export class UpdatePlanGitHubService {
         throw new StudioHttpException(HttpStatus.NOT_FOUND, 'NOT_FOUND', '未找到对应仓库');
       }
 
-      const now = new Date();
-      await repos.githubRepo.delete({ userId, repositoryId });
+      // 下拉列表可直接取消关联，必须在同一事务内检查影响范围再执行清理。
+      const [defaults, workspaces, linkedIssues] = await Promise.all([
+        repos.repoDefault.find({ where: { userId, repositoryId } }),
+        repos.workspace.find({
+          where: { userId, draftRepositoryId: repositoryId },
+          ...(this.dataSource ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+        }),
+        repos.issue.find({ where: { userId }, select: { planId: true, repositoryId: true } }),
+      ]);
+      if (workspaces.some((ws) => ws.activePublicationId || ws.activeTurnId)) {
+        throw new StudioHttpException(
+          HttpStatus.CONFLICT,
+          'BUSY',
+          '该仓库有关联的对话或发布正在处理中，请先完成核对',
+        );
+      }
+      const linkedPlanIds = new Set(linkedIssues.map((i) => i.planId));
+      const drafts = workspaces.filter((ws) => !linkedPlanIds.has(ws.planId));
+      if (dto.onlyIfUnused) {
+        const issueCount = linkedIssues.filter((i) => i.repositoryId === repositoryId).length;
+        const effects: string[] = [];
+        if (defaults.length) effects.push(`${defaults.length} 个项目的默认仓库会清空`);
+        if (drafts.length) effects.push(`${drafts.length} 份草稿的仓库和标签会清空`);
+        if (issueCount)
+          effects.push(`${issueCount} 条关联的 Issue 会显示为不可访问，关联记录会保留`);
+        if (effects.length) {
+          throw new StudioHttpException(
+            HttpStatus.CONFLICT,
+            'REPO_IN_USE',
+            `取消关联后，${effects.join('。')}。`,
+          );
+        }
+      }
 
-      // 清理默认映射
-      const defaults = await repos.repoDefault.find({ where: { userId, repositoryId } });
+      const now = new Date();
+      if (config) {
+        config.version += 1;
+        config.updatedAt = now;
+        await repos.config.save(config);
+      }
+      await repos.githubRepo.delete({ userId, repositoryId });
       for (const item of defaults) {
         item.repositoryId = null;
         item.version += 1;
         item.updatedAt = now;
         await repos.repoDefault.save(item);
       }
-
-      // 清理未关联 Issue 的工作区草稿仓库和标签引用
-      const [workspaces, linkedIssues] = await Promise.all([
-        repos.workspace.find({
-          where: { userId, draftRepositoryId: repositoryId },
-          ...(this.dataSource ? { lock: { mode: 'pessimistic_write' as const } } : {}),
-        }),
-        repos.issue.find({ where: { userId } }),
-      ]);
-      const linkedPlanIds = new Set(linkedIssues.map((i) => i.planId));
-      for (const ws of workspaces) {
-        if (ws.activePublicationId || ws.activeTurnId) {
-          throw new StudioHttpException(
-            HttpStatus.CONFLICT,
-            'BUSY',
-            '该仓库有关联的对话或发布正在处理中，请先完成核对',
-          );
-        }
-        if (!linkedPlanIds.has(ws.planId)) {
-          ws.draftRepositoryId = null;
-          ws.draftLabel = null;
-          ws.version += 1;
-          ws.updatedAt = now;
-          await repos.workspace.save(ws);
-        }
+      for (const ws of drafts) {
+        ws.draftRepositoryId = null;
+        ws.draftLabel = null;
+        ws.version += 1;
+        ws.updatedAt = now;
+        await repos.workspace.save(ws);
       }
 
       await repos.issue.update(

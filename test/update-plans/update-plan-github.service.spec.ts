@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDate } from 'node:util/types';
 import { FindOperator } from 'typeorm';
 import { decrypt } from '../../src/common/utils/crypto.util';
 import { AdminUpdatePlan } from '../../src/update-plans/entities/admin-update-plan.entity';
@@ -94,7 +95,8 @@ function createMemRepo<T extends Record<string, any>>(keyFields: Array<keyof T>)
               const av = a[k];
               const bv = b[k];
               let cmp = 0;
-              if (av instanceof Date && bv instanceof Date) cmp = av.getTime() - bv.getTime();
+              // 事务回滚后的 structuredClone 日期可能来自 Jest 沙箱之外。
+              if (isDate(av) && isDate(bv)) cmp = av.getTime() - bv.getTime();
               else cmp = String(av).localeCompare(String(bv));
               if (cmp !== 0) return dir === 'DESC' ? -cmp : cmp;
             }
@@ -408,6 +410,54 @@ describe('UpdatePlanGitHubService', () => {
     expect(await ctx.service.getSettings(userA)).toEqual(settings);
   });
 
+  it('快捷取消只影响当前账号的空闲仓库，且只递增一次设置版本', async () => {
+    const ctx = setup();
+    await ctx.service.saveToken(userA, { token: samplePat });
+    const before = await ctx.service.addRepository(userA, { input: '1998yyh/tuanzi-admin' });
+    const other = randomUUID();
+    await ctx.service.saveToken(other, { token: samplePat });
+    await ctx.service.addRepository(other, { input: '1998yyh/tuanzi-admin' });
+    const otherSettings = await ctx.service.saveProjectsAndDefaults(other, {
+      items: [{ project: '其他用户的项目', repositoryId: '100001' }],
+    });
+    const after = await ctx.service.removeRepository(userA, '100001', { onlyIfUnused: true });
+    expect(after.repositories).toEqual([]);
+    expect(after.configVersion).toBe(before.configVersion + 1);
+    expect(await ctx.service.getSettings(other)).toEqual(otherSettings);
+    await expect(
+      ctx.service.removeRepository(userA, '100001', { onlyIfUnused: true }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(await ctx.service.getSettings(userA)).toEqual(after);
+  });
+
+  it('快捷取消保护草稿的仓库和标签，并优先拦截处理中的对话', async () => {
+    const ctx = setup();
+    await ctx.service.saveToken(userA, { token: samplePat });
+    const before = await ctx.service.addRepository(userA, { input: '1998yyh/tuanzi-admin' });
+    await ctx.studioService.saveStudio(userA, planId, {
+      revision: 1,
+      version: 0,
+      action: 'save',
+      draft: { title: '草稿', body: '正文', repositoryId: '100001', label: 'bug' },
+    });
+    const remove = () => ctx.service.removeRepository(userA, '100001', { onlyIfUnused: true });
+    await expect(remove()).rejects.toMatchObject({
+      code: 'REPO_IN_USE',
+      message: expect.stringContaining('1 份草稿'),
+    });
+    expect(ctx.workspaceRepo.rows[0]).toMatchObject({
+      draftRepositoryId: '100001',
+      draftLabel: 'bug',
+    });
+    ctx.workspaceRepo.rows[0].activeTurnId = randomUUID();
+    await expect(remove()).rejects.toMatchObject({ code: 'BUSY' });
+    await expect(ctx.service.removeRepository(userA, '100001')).rejects.toMatchObject({
+      code: 'BUSY',
+    });
+    expect(await ctx.service.getSettings(userA)).toEqual(before);
+    expect(ctx.githubRepoRepo.delete).not.toHaveBeenCalled();
+  });
+
   it('Token 使用 AES-256-GCM 加密存库并仅回显脱敏掩码，Fine-grained PAT permissions.push=false 时 canCreate 仍为 true', async () => {
     const ctx = setup();
     const initial = await ctx.service.getSettings(userA);
@@ -441,6 +491,13 @@ describe('UpdatePlanGitHubService', () => {
       ],
     });
     expect(savedProjects.defaults.map((d) => d.project)).toEqual(['小程序', '团子 Admin']);
+    await expect(
+      ctx.service.removeRepository(userA, '100001', { onlyIfUnused: true }),
+    ).rejects.toMatchObject({
+      code: 'REPO_IN_USE',
+      message: expect.stringContaining('1 个项目'),
+    });
+    expect(await ctx.service.getSettings(userA)).toEqual(savedProjects);
 
     // 拒绝「未分类」与重复项目
     await expect(
@@ -514,6 +571,13 @@ describe('UpdatePlanGitHubService', () => {
       issueId: '900128',
     });
     expect(linkedState.issue?.syncStatus).toBe('ok');
+    await expect(
+      ctx.service.removeRepository(userA, '100001', { onlyIfUnused: true }),
+    ).rejects.toMatchObject({
+      code: 'REPO_IN_USE',
+      message: expect.stringContaining('1 条关联的 Issue'),
+    });
+    expect(ctx.issueRepo.rows[0].syncStatus).toBe('ok');
 
     // 已关联状态下禁止编辑草稿和发送新轮次
     await expect(

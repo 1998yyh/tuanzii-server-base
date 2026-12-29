@@ -88,9 +88,9 @@ export class UpdatePlanGitHubController {
   removeRepository(
     @CurrentUser() user: { id: string },
     @Param('repositoryId') repositoryId: string,
-    @Body() _dto: RemoveGitHubRepositoryDto,
+    @Body() dto: RemoveGitHubRepositoryDto,
   ) {
-    return this.githubService.removeRepository(user.id, repositoryId);
+    return this.githubService.removeRepository(user.id, repositoryId, dto);
   }
 
   @Post('defaults')
