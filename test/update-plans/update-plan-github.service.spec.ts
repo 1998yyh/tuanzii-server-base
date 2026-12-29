@@ -209,6 +209,7 @@ describe('UpdatePlanGitHubService', () => {
 
     const mockClient: {
       verifyViewer: jest.Mock;
+      listViewerRepositories: jest.Mock;
       getRepository: jest.Mock;
       getLabel: jest.Mock;
       listLabels: jest.Mock;
@@ -218,6 +219,7 @@ describe('UpdatePlanGitHubService', () => {
       createIssue: jest.Mock;
     } = {
       verifyViewer: jest.fn(async () => okRes({ login: '1998yyh', id: 1 })),
+      listViewerRepositories: jest.fn(async () => okRes([])),
       getRepository: jest.fn(async () =>
         okRes({
           id: 100001,
@@ -309,6 +311,102 @@ describe('UpdatePlanGitHubService', () => {
       publicationRepo,
     };
   }
+
+  it('只用本人令牌分页列出仓库，过滤异常条目和多余字段，不修改已关联仓库或配置版本', async () => {
+    const ctx = setup();
+    const settings = await ctx.service.saveToken(userA, { token: samplePat });
+    await expect(ctx.service.listRepositories(randomUUID())).rejects.toMatchObject({
+      code: 'TOKEN_REQUIRED',
+    });
+    expect(ctx.mockClient.listViewerRepositories).not.toHaveBeenCalled();
+    ctx.mockClient.listViewerRepositories.mockResolvedValueOnce(
+      okRes(
+        [
+          {
+            id: 1,
+            full_name: 'team/app',
+            private: true,
+            has_issues: true,
+            permissions: { push: false },
+            description: samplePat,
+          },
+          {
+            id: 2,
+            full_name: 'team/old',
+            visibility: 'internal',
+            has_issues: true,
+            archived: true,
+          },
+          { id: 3, full_name: 'team/site', visibility: 'public', has_issues: false },
+          {
+            id: 4,
+            full_name: 'team/disabled',
+            visibility: 'public',
+            has_issues: true,
+            disabled: true,
+          },
+          { id: 5, full_name: 'not/a/repo', private: false },
+          { id: 6, full_name: 'team/invalid' },
+          { id: Number.MAX_SAFE_INTEGER + 1, full_name: 'team/invalid', private: true },
+          null,
+        ],
+        { hasNextPage: true },
+      ),
+    );
+    const page = await ctx.service.listRepositories(userA, 2);
+    expect(ctx.mockClient.listViewerRepositories).toHaveBeenCalledWith(samplePat, 2);
+    expect(page).toEqual({
+      items: [
+        { repositoryId: '1', fullName: 'team/app', visibility: 'private', canCreate: true },
+        { repositoryId: '2', fullName: 'team/old', visibility: 'internal', canCreate: false },
+        { repositoryId: '3', fullName: 'team/site', visibility: 'public', canCreate: false },
+        { repositoryId: '4', fullName: 'team/disabled', visibility: 'public', canCreate: false },
+      ],
+      nextPage: 3,
+    });
+    expect(await ctx.service.listRepositories(userA, 3)).toEqual({ items: [], nextPage: null });
+    expect(await ctx.service.getSettings(userA)).toEqual(settings);
+    expect(ctx.mockClient.getRepository).not.toHaveBeenCalled();
+  });
+
+  it('加载仓库过程中清除令牌，不再返回旧令牌读取的仓库', async () => {
+    const ctx = setup();
+    await ctx.service.saveToken(userA, { token: samplePat });
+    ctx.mockClient.listViewerRepositories.mockImplementationOnce(async () => {
+      await ctx.service.clearToken(userA, {});
+      return okRes([{ id: 1, full_name: 'team/private', private: true }]);
+    });
+    await expect(ctx.service.listRepositories(userA)).rejects.toMatchObject({
+      code: 'STALE_VERSION',
+    });
+  });
+
+  it('仓库列表区分权限、限流和异常响应，失败不影响已绑定令牌', async () => {
+    const ctx = setup();
+    const settings = await ctx.service.saveToken(userA, { token: samplePat });
+    ctx.mockClient.listViewerRepositories
+      .mockResolvedValueOnce(okRes(null, { status: 403 }))
+      .mockResolvedValueOnce(
+        okRes(null, { status: 403, isRateLimited: true, retryAfterSeconds: 10 }),
+      )
+      .mockResolvedValueOnce(okRes(null, { status: 401 }))
+      .mockResolvedValueOnce(okRes({ items: [] }));
+    await expect(ctx.service.listRepositories(userA)).rejects.toMatchObject({
+      code: 'GITHUB_FORBIDDEN',
+      message: expect.stringContaining('Metadata'),
+    });
+    await expect(ctx.service.listRepositories(userA)).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      meta: { retryAfterSeconds: 10 },
+    });
+    await expect(ctx.service.listRepositories(userA)).rejects.toMatchObject({
+      code: 'GITHUB_TOKEN_INVALID',
+    });
+    await expect(ctx.service.listRepositories(userA)).rejects.toMatchObject({
+      code: 'UPSTREAM_ERROR',
+    });
+    expect(await ctx.service.getSettings(userA)).toEqual(settings);
+  });
 
   it('Token 使用 AES-256-GCM 加密存库并仅回显脱敏掩码，Fine-grained PAT permissions.push=false 时 canCreate 仍为 true', async () => {
     const ctx = setup();

@@ -30,7 +30,12 @@ import {
   SaveProjectsAndDefaultsDto,
   UnlinkPlanIssueDto,
 } from './dto/update-plan-github.dto';
-import { GitHubIssueDto, GitHubRestClient, GitHubRestResponse } from './github-rest.client';
+import {
+  GitHubIssueDto,
+  GitHubRepoDto,
+  GitHubRestClient,
+  GitHubRestResponse,
+} from './github-rest.client';
 
 const PUBLICATION_LEASE_MS = 45_000;
 const MAX_DEADLOCK_RETRIES = 2;
@@ -48,6 +53,42 @@ export interface GitHubRepoView {
   fullName: string;
   visibility: PlanRepoVisibility;
   canCreate: boolean;
+}
+
+export interface GitHubRepositoryPageView {
+  items: GitHubRepoView[];
+  nextPage: number | null;
+}
+
+function repositoryView(repo: GitHubRepoDto): GitHubRepoView | null {
+  if (
+    !Number.isSafeInteger(repo?.id) ||
+    repo.id <= 0 ||
+    typeof repo.full_name !== 'string' ||
+    !GITHUB_OWNER_REPO_RE.test(repo.full_name) ||
+    repo.full_name.endsWith('.')
+  )
+    return null;
+
+  let visibility: PlanRepoVisibility;
+  if (
+    repo.visibility === 'public' ||
+    repo.visibility === 'private' ||
+    repo.visibility === 'internal'
+  ) {
+    visibility = repo.visibility;
+  } else {
+    if (typeof repo.private !== 'boolean') return null;
+    visibility = repo.private ? 'private' : 'public';
+  }
+
+  return {
+    repositoryId: String(repo.id),
+    fullName: repo.full_name,
+    visibility,
+    // Fine-grained PAT 只授权 Issues 读写时，permissions.push 仍可能为 false。
+    canCreate: repo.has_issues === true && !repo.archived && !repo.disabled,
+  };
 }
 
 export interface ProjectDefaultView {
@@ -330,6 +371,36 @@ export class UpdatePlanGitHubService {
     return this.getSettings(userId);
   }
 
+  async listRepositories(userId: string, page = 1): Promise<GitHubRepositoryPageView> {
+    const { token, encrypted } = await this.requireCredential(userId);
+    const res = await this.githubClient.listViewerRepositories(token, page);
+    if (res.status === 403 && !res.isRateLimited) {
+      throw new StudioHttpException(
+        HttpStatus.FORBIDDEN,
+        'GITHUB_FORBIDDEN',
+        '无法读取仓库列表，请检查令牌的仓库访问范围和 Metadata 读取权限',
+      );
+    }
+    if (res.status !== 200 || !Array.isArray(res.data)) this.throwForGitHubError(res);
+
+    // 远端请求期间令牌可能在另一个窗口被更换或清除，不返回旧令牌的私有仓库。
+    const current = await this.configRepo.findOne({
+      where: { userId },
+      select: { tokenEncrypted: true },
+    });
+    if (current?.tokenEncrypted !== encrypted) {
+      throw new StudioHttpException(
+        HttpStatus.CONFLICT,
+        'STALE_VERSION',
+        '令牌已变更，请重新加载仓库',
+      );
+    }
+    return {
+      items: res.data.map(repositoryView).filter((item) => item !== null),
+      nextPage: res.hasNextPage ? page + 1 : null,
+    };
+  }
+
   async addRepository(userId: string, dto: AddGitHubRepositoryDto): Promise<GitHubSettingsView> {
     const { owner, repo } = this.parseRepositoryInput(dto.input);
     const { token, encrypted } = await this.requireCredential(userId);
@@ -347,15 +418,8 @@ export class UpdatePlanGitHubService {
     }
 
     const ghRepo = repoRes.data;
-    const repositoryId = String(ghRepo.id);
-    if (
-      !Number.isSafeInteger(ghRepo.id) ||
-      ghRepo.id <= 0 ||
-      (!['private', 'public', 'internal'].includes(ghRepo.visibility ?? '') &&
-        typeof ghRepo.private !== 'boolean') ||
-      typeof ghRepo.full_name !== 'string' ||
-      ghRepo.full_name.toLowerCase() !== `${owner}/${repo}`.toLowerCase()
-    ) {
+    const view = repositoryView(ghRepo);
+    if (!view || view.fullName.toLowerCase() !== `${owner}/${repo}`.toLowerCase()) {
       throw new StudioHttpException(
         HttpStatus.BAD_GATEWAY,
         'UPSTREAM_ERROR',
@@ -363,20 +427,10 @@ export class UpdatePlanGitHubService {
       );
     }
 
-    const visibility: PlanRepoVisibility =
-      ghRepo.visibility === 'public' ||
-      ghRepo.visibility === 'private' ||
-      ghRepo.visibility === 'internal'
-        ? ghRepo.visibility
-        : ghRepo.private
-          ? 'private'
-          : 'public';
+    const { repositoryId, visibility, canCreate } = view;
     const hasIssues = ghRepo.has_issues === true;
     const archived = Boolean(ghRepo.archived);
     const disabled = Boolean(ghRepo.disabled);
-    // 重要：仅授予 Issues: Read and write 的 Fine-grained PAT 会返回 permissions.push=false，
-    // 所以 canCreate 严禁依赖 permissions.push。
-    const canCreate = hasIssues && !archived && !disabled;
     const now = new Date();
 
     await this.runWriteTransaction(async (manager) => {

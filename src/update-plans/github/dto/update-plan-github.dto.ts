@@ -91,8 +91,8 @@ export class SaveProjectsAndDefaultsDto {
   items: ProjectDefaultItemDto[];
 }
 
-export class QueryRepoLabelsDto {
-  @ApiPropertyOptional({ default: 1 })
+export class QueryGitHubPageDto {
+  @ApiPropertyOptional({ description: 'GitHub 列表页码', default: 1, minimum: 1, maximum: 1000 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()

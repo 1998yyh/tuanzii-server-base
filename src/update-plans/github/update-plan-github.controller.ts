@@ -25,7 +25,7 @@ import {
   LinkPlanIssueDto,
   LookupIssuesDto,
   PublishPlanIssueDto,
-  QueryRepoLabelsDto,
+  QueryGitHubPageDto,
   RefreshIssuesDto,
   RemoveGitHubRepositoryDto,
   ResolvePublicationDto,
@@ -66,6 +66,13 @@ export class UpdatePlanGitHubController {
     return this.githubService.clearToken(user.id, dto);
   }
 
+  @Get('repositories')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: '分页列出当前令牌可访问的 GitHub 仓库，不自动关联' })
+  listRepositories(@CurrentUser() user: { id: string }, @Query() query: QueryGitHubPageDto) {
+    return this.githubService.listRepositories(user.id, query.page ?? 1);
+  }
+
   @Post('repositories')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
@@ -103,7 +110,7 @@ export class UpdatePlanGitHubController {
   getRepositoryLabels(
     @CurrentUser() user: { id: string },
     @Param('repositoryId') repositoryId: string,
-    @Query() query: QueryRepoLabelsDto,
+    @Query() query: QueryGitHubPageDto,
   ) {
     return this.githubService.getRepositoryLabels(user.id, repositoryId, query.page ?? 1);
   }

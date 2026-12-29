@@ -80,6 +80,22 @@ export class GitHubRestClient {
     });
   }
 
+  async listViewerRepositories(
+    token: string,
+    page: number,
+  ): Promise<GitHubRestResponse<GitHubRepoDto[]>> {
+    const qs = new URLSearchParams({
+      sort: 'updated',
+      direction: 'desc',
+      per_page: '100',
+      page: String(page),
+    });
+    return this.request<GitHubRepoDto[]>(token, `/user/repos?${qs.toString()}`, {
+      method: 'GET',
+      timeoutMs: READ_TIMEOUT_MS,
+    });
+  }
+
   async getRepository(
     token: string,
     owner: string,

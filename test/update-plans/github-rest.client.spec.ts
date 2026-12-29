@@ -28,6 +28,27 @@ describe('GitHubRestClient', () => {
     expect(request.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('按最近更新时间分页读取当前用户的仓库，不跟随响应中的分页地址', async () => {
+    const { client, send } = setup();
+    send.mockResolvedValueOnce(
+      Response.json([{ id: 9, full_name: 'team/tools' }], {
+        headers: { Link: '<https://example.test/page/4>; rel="next"' },
+      }),
+    );
+    const result = await client.listViewerRepositories(token, 3);
+    expect(send).toHaveBeenCalledTimes(1);
+    const [url, request] = send.mock.calls[0];
+    expect(url).toBe(
+      'https://api.github.com/user/repos?sort=updated&direction=desc&per_page=100&page=3',
+    );
+    expect(request).toMatchObject({
+      method: 'GET',
+      redirect: 'error',
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    expect(result).toMatchObject({ hasNextPage: true, data: [{ id: 9, full_name: 'team/tools' }] });
+  });
+
   it('标签路径编码特殊字符，只从 Link 读取分页标记，标题检索固定仓库范围', async () => {
     const { client, send } = setup();
     send
