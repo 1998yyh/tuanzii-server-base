@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -25,6 +25,24 @@ export class QuotesQueryDto {
   @ArrayMaxSize(50, { message: '单次最多查询 50 只股票' })
   @Matches(/^\d{6}$/, { each: true, message: '股票代码必须为六位数字' })
   codes: string[];
+}
+
+export class IntradayQueryDto {
+  @ApiProperty({ example: '600519', description: '沪深股票六位代码' })
+  @IsString()
+  @Matches(/^[036]\d{5}$/, { message: 'code 必须为沪深股票六位代码' })
+  code: string;
+
+  @ApiProperty({
+    enum: [5, 10, 30],
+    example: 10,
+    default: 10,
+    required: false,
+    description: '可接受的分时缓存时长，单位为秒',
+  })
+  @Type(() => Number)
+  @IsIn([5, 10, 30], { message: 'interval 只能为 5、10 或 30 秒' })
+  interval: 5 | 10 | 30 = 10;
 }
 
 export class BarsQueryDto {

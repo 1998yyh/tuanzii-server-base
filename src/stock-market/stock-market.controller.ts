@@ -1,7 +1,13 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { BarsQueryDto, QuotesQueryDto, SearchStocksQueryDto } from './dto/market.dto';
+import {
+  BarsQueryDto,
+  IntradayQueryDto,
+  QuotesQueryDto,
+  SearchStocksQueryDto,
+} from './dto/market.dto';
+import { StockIntradayService } from './stock-intraday.service';
 import { StockMarketService } from './stock-market.service';
 
 @ApiTags('Stock Market')
@@ -9,7 +15,24 @@ import { StockMarketService } from './stock-market.service';
 @UseGuards(JwtAuthGuard)
 @Controller('stock-market')
 export class StockMarketController {
-  constructor(private readonly market: StockMarketService) {}
+  constructor(
+    private readonly market: StockMarketService,
+    private readonly intraday: StockIntradayService,
+  ) {}
+
+  @Get('intraday')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: '查询单只沪深股票最近交易日分时行情，保留盘中正在更新的末点' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'quote 为最新有效快照或 null，issue 与 retryAfterSeconds 说明延迟或暂停原因和重试时间',
+  })
+  @ApiResponse({ status: 400, description: '股票代码或刷新间隔非法' })
+  @ApiResponse({ status: 401, description: '请先登录' })
+  getIntraday(@Query() query: IntradayQueryDto) {
+    return this.intraday.get(query.code, query.interval);
+  }
 
   @Get('quotes')
   @ApiOperation({ summary: '批量查询 A 股最新行情' })
