@@ -5,6 +5,7 @@ import { WatchlistService } from 'src/stock-signals/watchlist.service';
 import { StockWatchlist, WatchlistStatus } from 'src/stock-signals/entities/watchlist.entity';
 import { StockSignal } from 'src/stock-signals/entities/stock-signal.entity';
 import { StockSignalsService } from 'src/stock-signals/stock-signals.service';
+import { WatchlistDailyStore } from 'src/stock-signals/watchlist-daily.store';
 
 describe('WatchlistService', () => {
   let service: WatchlistService;
@@ -48,6 +49,15 @@ describe('WatchlistService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         WatchlistService,
+        {
+          provide: WatchlistDailyStore,
+          useValue: {
+            changeMembership: (
+              _codes: string[],
+              change: (repo: typeof watchRepo) => Promise<unknown>,
+            ) => change(watchRepo),
+          },
+        },
         { provide: getRepositoryToken(StockWatchlist), useValue: watchRepo },
         { provide: getRepositoryToken(StockSignal), useValue: signalRepo },
         { provide: StockSignalsService, useValue: signalsService },

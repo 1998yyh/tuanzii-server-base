@@ -11,6 +11,19 @@ import {
 import { WatchlistStatus } from './entities/watchlist.entity';
 import { assertPublicUrl } from '../common/utils/ssrf.util';
 import { thsDaily } from './ths-daily';
+import { WatchlistDailyStore } from './watchlist-daily.store';
+import type { WatchlistDaily } from './entities/watchlist-daily.entity';
+import { DailySourcePause, WatchlistDailyAccess } from './watchlist-daily-access';
+import {
+  cachedWatchlistReturn,
+  coversSessions,
+  incrementalHistory,
+  joinHistory,
+  settledPrices,
+  targetDate,
+  type ClosedPrice,
+} from './watchlist-daily-prices';
+import { adjacentSession } from './watchlist-trading-days';
 
 export interface StockPerformance {
   code: string;
@@ -47,6 +60,12 @@ interface TencentResponse {
   data?: Record<string, { qfqday?: unknown; qt?: Record<string, unknown> }>;
 }
 
+interface DailyCandidate {
+  source: QuoteSource;
+  prices: ClosedPrice[];
+  row: WatchlistReturn;
+}
+
 const TRADING_CACHE_MS = 5 * 60 * 1000;
 const OFF_HOURS_CACHE_MS = 6 * 60 * 60 * 1000;
 const STALE_RETRY_MS = 60 * 1000;
@@ -64,7 +83,8 @@ class QuoteCache<T> {
 
   constructor(
     private readonly hasPrice: (item: T) => boolean,
-    private readonly successTtl: () => number,
+    private readonly successTtl: (item: T) => number,
+    private readonly markStale?: (previous: T, current: T) => T,
   ) {}
 
   has(key: string): boolean {
@@ -73,12 +93,12 @@ class QuoteCache<T> {
   }
 
   deleteByPrefix(prefix?: string) {
-    if (!prefix) {
-      this.items.clear();
-      return;
-    }
-    for (const key of this.items.keys()) {
-      if (key.startsWith(prefix)) this.items.delete(key);
+    this.deleteWhere((key) => !prefix || key.startsWith(prefix));
+  }
+
+  deleteWhere(matches: (key: string) => boolean) {
+    for (const cache of [this.items, this.pending]) {
+      for (const key of cache.keys()) if (matches(key)) cache.delete(key);
     }
   }
 
@@ -89,18 +109,23 @@ class QuoteCache<T> {
     if (pending) return pending;
     const job = load()
       .then((item) => {
+        if (this.pending.get(key) !== job) return item;
         if (!this.hasPrice(item) && hit && this.hasPrice(hit.item)) {
-          this.items.set(key, { item: hit.item, expires: Date.now() + STALE_RETRY_MS });
-          return hit.item;
+          const fallback = this.markStale ? this.markStale(hit.item, item) : hit.item;
+          const ttl = this.hasPrice(fallback) ? STALE_RETRY_MS : FAILURE_CACHE_MS;
+          this.items.set(key, { item: fallback, expires: Date.now() + ttl });
+          return fallback;
         }
         if (this.items.size >= 1000) this.items.delete(this.items.keys().next().value!);
         this.items.set(key, {
           item,
-          expires: Date.now() + (this.hasPrice(item) ? this.successTtl() : FAILURE_CACHE_MS),
+          expires: Date.now() + (this.hasPrice(item) ? this.successTtl(item) : FAILURE_CACHE_MS),
         });
         return item;
       })
-      .finally(() => this.pending.delete(key));
+      .finally(() => {
+        if (this.pending.get(key) === job) this.pending.delete(key);
+      });
     this.pending.set(key, job);
     return job;
   }
@@ -108,6 +133,8 @@ class QuoteCache<T> {
 
 @Injectable()
 export class StockPerformanceService {
+  constructor(private readonly daily: WatchlistDailyStore) {}
+
   private readonly logger = new Logger(StockPerformanceService.name);
   private readonly cache = new QuoteCache<StockPerformance>(
     (item) => item.dayPercent !== null || item.sincePercent !== null,
@@ -115,8 +142,12 @@ export class StockPerformanceService {
   );
   private readonly returns = new QuoteCache<WatchlistReturn>(
     (item) => item.returnPercent !== null,
-    () => this.successCacheTtl(),
+    (item) => (item.dailyState === 'stale' ? STALE_RETRY_MS : this.successCacheTtl()),
+    (previous, current) =>
+      current.dailyState === 'incomplete' ? current : { ...previous, dailyState: 'stale' },
   );
+  private readonly windows = new Map<string, Promise<WatchlistReturn>>();
+  private readonly dailyAccess = new WatchlistDailyAccess();
   private readonly quoteCache = new Map<
     string,
     { expires: number; quote: EastmoneyQuote | null }
@@ -128,6 +159,14 @@ export class StockPerformanceService {
   invalidate(date?: string) {
     this.cache.deleteByPrefix(date ? `${date}:` : undefined);
     this.quoteCache.clear();
+  }
+
+  invalidateWatchlist(id: string) {
+    this.returns.deleteByPrefix(`${id}:`);
+  }
+
+  invalidateDaily(code: string) {
+    this.returns.deleteWhere((key) => key.split(':', 2)[1] === code);
   }
 
   private successCacheTtl(): number {
@@ -173,89 +212,220 @@ export class StockPerformanceService {
 
   async getWatchlistReturns(entries: ReturnEntry[]) {
     const now = new Date();
-    const { today, opened, closed } = shanghaiSession(now);
     const items = await Promise.all(
       entries.map((entry) => {
-        const key = [
-          entry.id,
-          entry.code,
-          entry.entrySignalDate,
-          entry.status,
-          entry.triggeredSignalDate,
-          today,
-          opened,
-          closed,
-        ].join(':');
-        return this.returns.get(key, () =>
-          this.limited(() => this.loadWatchlistReturn(entry, now)),
-        );
+        const key = `${entry.id}:${this.windowKey(entry, now)}`;
+        return this.returns.get(key, () => this.dailyReturn(entry, now));
       }),
     );
     return { items };
   }
 
-  private async loadWatchlistReturn(entry: ReturnEntry, now: Date) {
-    const { today, closed } = shanghaiSession(now);
+  private windowKey(entry: ReturnEntry, now: Date) {
+    const { today, opened, closed } = shanghaiSession(now);
+    return [
+      entry.code,
+      entry.entrySignalDate,
+      entry.status,
+      entry.triggeredSignalDate,
+      today,
+      opened,
+      closed,
+    ].join(':');
+  }
+
+  // 只合并相同股票、相同区间的取价。在途任务里不保留个人条目 id。
+  async dailyReturn(entry: ReturnEntry, now: Date, backfill = false) {
+    const key = this.windowKey(entry, now);
+    let request = this.windows.get(key);
+    if (request && backfill) {
+      const shared = await request;
+      if (!this.needsRecheck(shared, now)) return { ...shared, id: entry.id };
+      request = this.windows.get(key);
+    }
+    if (!request) {
+      const { code, entrySignalDate, status, triggeredSignalDate } = entry;
+      const range = { code, entrySignalDate, status, triggeredSignalDate, id: '' };
+      request = this.limited(() => this.loadWatchlistReturn(range, now, backfill)).finally(() =>
+        this.windows.delete(key),
+      );
+      this.windows.set(key, request);
+    }
+    return { ...(await request), id: entry.id };
+  }
+
+  private needsRecheck(row: WatchlistReturn, now: Date) {
+    const { today } = shanghaiSession(now);
+    return (
+      row.dailyState === 'cached' &&
+      (row.adjustment === 'none' ||
+        (row.exitPriceDate === today &&
+          Date.parse(row.fetchedAt) < Date.parse(today + 'T15:10:00+08:00')))
+    );
+  }
+
+  private async loadWatchlistReturn(
+    entry: ReturnEntry,
+    now: Date,
+    backfill: boolean,
+  ): Promise<WatchlistReturn> {
+    const { today, opened, closed } = shanghaiSession(now);
     const end = entry.status === WatchlistStatus.TRIGGERED ? entry.triggeredSignalDate : today;
+    const target = targetDate(entry, now);
     const missing = calculateWatchlistReturn(entry, 'eastmoney', null, now);
-    if (!end || end <= entry.entrySignalDate || end > today || missing.reason !== '行情暂不可用')
+    if (
+      !end ||
+      !target ||
+      end <= entry.entrySignalDate ||
+      end > today ||
+      missing.reason !== '行情暂不可用'
+    )
       return missing;
 
+    const firstToday = adjacentSession(entry.entrySignalDate) === today;
+    if (target <= entry.entrySignalDate && !(firstToday && opened && !closed)) {
+      return { ...missing, reason: '待次日开盘' };
+    }
+
+    let cached: WatchlistReturn | null = null;
+    let stored: WatchlistDaily[] = [];
+    if (target > entry.entrySignalDate) {
+      try {
+        stored = await this.daily.read(entry.code, entry.entrySignalDate, target);
+        cached = cachedWatchlistReturn(entry, stored, now);
+        if (cached?.dailyState === 'cached' && (!backfill || !this.needsRecheck(cached, now)))
+          return cached;
+      } catch {
+        this.logger.warn('观察池日线缓存读取失败，尝试在线行情');
+      }
+    }
+
+    const candidate = await this.dailyCandidate(entry, now, end, target, stored);
+    const { row, prices, source } = candidate;
+    if (prices.length) {
+      try {
+        await this.daily.save(entry.code, source, prices, now);
+      } catch {
+        this.logger.warn('观察池日线写入失败，保留本次行情结果');
+      }
+    }
+    if (cached && (cached.exitPriceDate ?? '') > (row.exitPriceDate ?? '')) return cached;
+    if (row.returnPercent !== null) {
+      return row.exitPriceDate === target ? row : { ...row, dailyState: 'stale' };
+    }
+    if (firstToday && opened && !closed) return { ...row, reason: '待今日收盘' };
+    if (
+      stored.some((r) => r.date > entry.entrySignalDate) ||
+      prices.length ||
+      row.reason !== '行情暂不可用'
+    ) {
+      return {
+        ...row,
+        reason: row.reason === '无S日收盘价' ? row.reason : '历史日线待补齐',
+        dailyState: 'incomplete',
+      };
+    }
+    return row;
+  }
+
+  private async dailyCandidate(
+    entry: ReturnEntry,
+    now: Date,
+    end: string,
+    target: string,
+    stored: WatchlistDaily[],
+  ): Promise<DailyCandidate> {
+    const { today } = shanghaiSession(now);
+    const assess = (source: QuoteSource, bars: DailyBar[] | null): DailyCandidate => {
+      const prices = settledPrices(
+        bars?.filter((bar) => bar.date > entry.entrySignalDate) ?? [],
+        target,
+      );
+      let row = calculateWatchlistReturn(entry, source, bars, now);
+      if (
+        (row.entryPriceDate !== null &&
+          row.entryPriceDate !== adjacentSession(entry.entrySignalDate)) ||
+        (row.returnPercent !== null &&
+          (!coversSessions(entry.entrySignalDate, prices) ||
+            prices.at(-1)?.date !== row.exitPriceDate ||
+            prices[0].date !== row.entryPriceDate))
+      ) {
+        row = { ...calculateWatchlistReturn(entry, source, null, now), reason: '历史日线待补齐' };
+      }
+      return { source, row, prices };
+    };
     const fromSource = async (source: 'eastmoney' | 'tencent') => {
       try {
-        const symbol = this.tencentSymbol(entry.code);
-        // 腾讯显式传入今天会漏掉当天日线。历史 S 日仍限定截止日期，避免窗口向后滑动。
-        const tencentEnd = end === today ? '' : end;
-        const bars =
-          source === 'eastmoney'
-            ? await this.eastmoneyBars(entry.code, entry.entrySignalDate, end, 10000)
-            : this.dailyBars(
-                (await this.tencentHistory(symbol, entry.entrySignalDate, tencentEnd)).qfqday,
-              );
-        // 接口只返回区间末尾的带限长日线时，首行不能冒充 B 后首个交易日。
+        // 腾讯显式传入今天会漏掉当天日线。历史 S 日仍限定截止日期。
+        const load = async (start: string) => {
+          if (source === 'eastmoney')
+            return this.eastmoneyBars(entry.code, start, end, 10000, this.dailyAccess);
+          const stock = await this.tencentHistory(
+            this.tencentSymbol(entry.code),
+            start,
+            end === today ? '' : end,
+            this.dailyAccess,
+          );
+          return this.dailyBars(stock.qfqday);
+        };
         const limit = source === 'eastmoney' ? 10000 : 640;
+        const previous = incrementalHistory(stored, source, entry.entrySignalDate, target);
+        if (previous.length) {
+          const recent = await load(previous.at(-2)!.date);
+          if (!recent.length) throw new Error('日线增量窗口为空');
+          const combined = joinHistory(previous, recent);
+          if (combined && (recent.length < limit || recent.at(-1)!.date >= target))
+            return assess(source, combined);
+          // 复权价发生变化或窗口截断，重新取整个区间，不把新旧价格拼起来。
+        }
+        const bars = await load(entry.entrySignalDate);
         if (
           !bars.length ||
           (bars.length >= limit &&
             (bars[0].date > entry.entrySignalDate || bars[bars.length - 1].date < end))
-        )
+        ) {
           throw new Error('行情窗口缺少区间端点');
-        return calculateWatchlistReturn(entry, source, bars, now);
+        }
+        return assess(source, bars);
       } catch {
-        return calculateWatchlistReturn(entry, source, null, now);
+        return assess(source, null);
       }
     };
-    const complete = (row: WatchlistReturn) =>
-      row.returnPercent !== null &&
-      (entry.status === WatchlistStatus.TRIGGERED || !closed || row.exitPriceDate === today);
     const primary = await fromSource('eastmoney');
-    if (complete(primary)) return primary;
+    if (primary.row.exitPriceDate === target) return primary;
     const backup = await fromSource('tencent');
-    if (complete(backup)) return backup;
-    const best =
-      (backup.exitPriceDate ?? '') > (primary.exitPriceDate ?? '') ||
-      (primary.reason === '行情暂不可用' && backup.reason !== '行情暂不可用')
-        ? backup
-        : primary;
+    if (backup.row.exitPriceDate === target) return backup;
+    const better = (a: DailyCandidate, b: DailyCandidate) => {
+      if (a.row.exitPriceDate !== b.row.exitPriceDate)
+        return (a.row.exitPriceDate ?? '') > (b.row.exitPriceDate ?? '') ? a : b;
+      if (a.row.reason === '行情暂不可用' && b.row.reason !== '行情暂不可用') return b;
+      return !a.prices.length && b.prices.length ? b : a;
+    };
+    const best = better(primary, backup);
     try {
-      const bars = await thsDaily(entry.code, entry.entrySignalDate, end, now, 'watchlist');
-      const third = calculateWatchlistReturn(entry, 'ths', bars, now);
-      if (third.entryOpenPrice !== null) {
-        for (const row of [primary, backup]) {
+      const bars = await thsDaily(
+        entry.code,
+        entry.entrySignalDate,
+        end,
+        now,
+        'watchlist',
+        this.dailyAccess,
+      );
+      const third = assess('ths', bars);
+      if (third.row.entryOpenPrice !== null) {
+        for (const { row } of [primary, backup]) {
           if (
             row.entryOpenPrice !== null &&
-            (row.entryPriceDate !== third.entryPriceDate ||
-              cents(row.entryOpenPrice) !== cents(third.entryOpenPrice))
+            (row.entryPriceDate !== third.row.entryPriceDate ||
+              cents(row.entryOpenPrice) !== cents(third.row.entryOpenPrice))
           )
             return best;
         }
       }
-      if ((third.exitPriceDate ?? '') > (best.exitPriceDate ?? '')) return third;
-      if (best.reason === '行情暂不可用' && bars.length) return third;
+      return better(best, third);
     } catch {
-      // 第三源无法确认价格时保留前两源已有的价格或等待原因。
+      return best;
     }
-    return best;
   }
 
   private async limited<T>(action: () => Promise<T>): Promise<T> {
@@ -595,16 +765,29 @@ export class StockPerformanceService {
     return `${code.startsWith('6') ? 'sh' : 'sz'}${code}`;
   }
 
-  private async tencentHistory(symbol: string, start: string, end = '') {
+  private async tencentHistory(
+    symbol: string,
+    start: string,
+    end = '',
+    access?: WatchlistDailyAccess,
+  ) {
     const url = new URL('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get');
     url.searchParams.set('param', `${symbol},day,${start},${end},640,qfq`);
-    const body = (await this.json(url)) as TencentResponse;
+    const body = (await (access
+      ? access.run('tencent', () => this.json(url))
+      : this.json(url))) as TencentResponse;
     const stock = body.data?.[symbol];
     if (body.code !== 0 || !stock || !Array.isArray(stock.qfqday)) throw new Error('无前复权日线');
     return stock;
   }
 
-  private async eastmoneyBars(code: string, start: string, end = '2050-01-01', limit = 1200) {
+  private async eastmoneyBars(
+    code: string,
+    start: string,
+    end = '2050-01-01',
+    limit = 1200,
+    access?: WatchlistDailyAccess,
+  ) {
     const url = new URL('https://push2his.eastmoney.com/api/qt/stock/kline/get');
     url.search = new URLSearchParams({
       secid: `${code.startsWith('6') ? 1 : 0}.${code}`,
@@ -616,7 +799,9 @@ export class StockPerformanceService {
       end: end.replace(/-/g, ''),
       lmt: String(limit),
     }).toString();
-    const history = (await this.json(url)) as EastmoneyHistory;
+    const history = (await (access
+      ? access.run('eastmoney', () => this.json(url))
+      : this.json(url))) as EastmoneyHistory;
     if (history.rc !== 0 || history.data?.code !== code || !Array.isArray(history.data.klines))
       throw new Error('无前复权日线');
     return this.dailyBars(
@@ -648,6 +833,7 @@ export class StockPerformanceService {
         date,
         open: this.price(row[1]),
         close,
+        volume: row.length > 5 ? this.number(row[5]) : undefined,
         dayPercent: eastmoney ? this.number(row[8]) : null,
       };
     });
@@ -688,7 +874,11 @@ export class StockPerformanceService {
             : 'https://quote.eastmoney.com/',
       },
     });
-    if (!response.ok) throw new Error('行情请求失败');
+    if (!response.ok) {
+      await response.body?.cancel();
+      DailySourcePause.check(response);
+      throw new Error('行情请求失败');
+    }
     return response.json();
   }
 }

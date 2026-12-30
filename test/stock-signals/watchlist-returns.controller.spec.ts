@@ -10,6 +10,7 @@ import { In } from 'typeorm';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 import { WatchlistController } from 'src/stock-signals/watchlist.controller';
 import { WatchlistService } from 'src/stock-signals/watchlist.service';
+import { WatchlistDailyStore } from 'src/stock-signals/watchlist-daily.store';
 import { StockPerformanceService } from 'src/stock-signals/stock-performance.service';
 import { StockSignalsService } from 'src/stock-signals/stock-signals.service';
 import { StockSignal } from 'src/stock-signals/entities/stock-signal.entity';
@@ -22,15 +23,23 @@ describe('观察池涨幅 HTTP 与归属条件', () => {
   const row = { id: own, code: '600519' };
   const findBy = jest.fn().mockResolvedValue([row]);
   const getWatchlistReturns = jest.fn(async (items) => ({ items }));
+  const invalidateWatchlist = jest.fn();
+  const remove = jest.fn();
+  const findOne = jest.fn();
+  const changeMembership = jest.fn((_codes, change) => change({ remove }));
   beforeAll(async () => {
     const mod = await Test.createTestingModule({
       controllers: [WatchlistController],
       providers: [
         WatchlistService,
-        { provide: getRepositoryToken(StockWatchlist), useValue: { findBy } },
+        { provide: WatchlistDailyStore, useValue: { changeMembership } },
+        { provide: getRepositoryToken(StockWatchlist), useValue: { findBy, findOne } },
         { provide: getRepositoryToken(StockSignal), useValue: {} },
         { provide: StockSignalsService, useValue: {} },
-        { provide: StockPerformanceService, useValue: { getWatchlistReturns } },
+        {
+          provide: StockPerformanceService,
+          useValue: { getWatchlistReturns, invalidateWatchlist },
+        },
       ],
     })
       .overrideGuard(JwtAuthGuard)
@@ -55,6 +64,23 @@ describe('观察池涨幅 HTTP 与归属条件', () => {
   beforeEach(() => jest.clearAllMocks());
   const get = (query: string) =>
     fetch(url + query, { headers: { Authorization: 'Bearer test-user' } });
+  it('删除仅在确认本人持有且成功移出后清除对应条目的缓存', async () => {
+    const del = (id: string) =>
+      fetch(url.replace(/returns$/, id), {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer test-user' },
+      });
+    findOne
+      .mockResolvedValueOnce({ ...row, id: other, userId: 'user-b' })
+      .mockResolvedValueOnce({ ...row, userId: 'user-a' });
+    expect((await del(other)).status).toBe(404);
+    expect(changeMembership).not.toHaveBeenCalled();
+    expect(invalidateWatchlist).not.toHaveBeenCalled();
+    expect((await del(own)).status).toBe(204);
+    expect(changeMembership).toHaveBeenCalledWith([row.code], expect.any(Function));
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(invalidateWatchlist).toHaveBeenCalledWith(own);
+  });
   it('未登录请求不查询条目和行情', async () => {
     expect((await fetch(url + '?ids=' + own)).status).toBe(401);
     expect(findBy).not.toHaveBeenCalled();

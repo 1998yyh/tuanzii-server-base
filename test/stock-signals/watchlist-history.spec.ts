@@ -50,7 +50,12 @@ describe('观察池历史补查回归', () => {
       watchRepo as never,
     );
     jest.spyOn(signals, 'chinaToday').mockReturnValue('2026-10-26');
-    const service = new WatchlistService(watchRepo as never, signalRepo as never, signals);
+    const service = new WatchlistService(
+      watchRepo as never,
+      signalRepo as never,
+      signals,
+      {} as never,
+    );
 
     const first = await service.check('test-user');
     expect(first).toMatchObject({ checked: 1, failed: [], triggered: 1 });

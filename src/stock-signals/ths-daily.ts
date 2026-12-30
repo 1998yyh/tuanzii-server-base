@@ -1,26 +1,40 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { assertPublicUrl } from '../common/utils/ssrf.util';
 import { shanghaiSession, type DailyBar } from './watchlist-return';
+import { DailySourcePause, type WatchlistDailyAccess } from './watchlist-daily-access';
 
 type Line = '01/last' | '00/last' | '01/today';
 type Payload = Record<string, unknown>;
 
-async function requestLine(code: string, line: Line, signal: AbortSignal): Promise<Payload> {
+async function requestLine(
+  code: string,
+  line: Line,
+  signal: AbortSignal,
+  access?: WatchlistDailyAccess,
+): Promise<Payload> {
   const url = new URL(`https://d.10jqka.com.cn/v6/line/hs_${code}/${line}.js`);
-  await assertPublicUrl(url.href);
   const get = () =>
     fetch(url, {
       signal,
       redirect: 'error',
       headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://stockpage.10jqka.com.cn/' },
     });
-  let response = await get();
-  if ([502, 503, 504].includes(response.status) && !response.headers.has('retry-after')) {
-    await response.body?.cancel();
-    await delay(250, undefined, { signal });
-    response = await get();
-  }
-  if (!response.ok) throw new Error('同花顺日线请求失败');
+  const load = async () => {
+    await assertPublicUrl(url.href);
+    let response = await get();
+    if ([502, 503, 504].includes(response.status) && !response.headers.has('retry-after')) {
+      await response.body?.cancel();
+      await delay(250, undefined, { signal });
+      response = await get();
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      DailySourcePause.check(response);
+      throw new Error('同花顺日线请求失败');
+    }
+    return response;
+  };
+  const response = await (access ? access.run('ths', load) : load());
   // 只解析与请求代码、复权模式和分片完全相符的 JSONP 外壳，不执行远端脚本。
   const prefix = `quotebridge_v6_line_hs_${code}_${line.replace('/', '_')}(`;
   const text = (await response.text()).trim();
@@ -105,6 +119,7 @@ export async function thsDaily(
   end: string,
   now: Date,
   basis: 'watchlist' | 'performance',
+  access?: WatchlistDailyAccess,
 ): Promise<DailyBar[]> {
   if (!/^[06]\d{5}$/.test(code)) throw new Error('股票代码无效');
   const { today, closed } = shanghaiSession(now);
@@ -112,7 +127,7 @@ export async function thsDaily(
   // 沿用外层四路并发上限，同股串行取数，共享超时。
   const signal = AbortSignal.timeout(5000);
   const load = async (line: '01/last' | '00/last') => {
-    const payload = await requestLine(code, line, signal);
+    const payload = await requestLine(code, line, signal, access);
     if (end === today && closed && isoDate(payload.today) !== today)
       throw new Error('同花顺历史分片尚未更新');
     const bars = history(payload, market, today, end);
@@ -133,7 +148,9 @@ export async function thsDaily(
   )
     throw new Error('同花顺区间存在复权差异或缺少日线');
   if (end === today && closed) {
-    bars.push(todayBar(await requestLine(code, '01/today', signal), code, market, today, now));
+    bars.push(
+      todayBar(await requestLine(code, '01/today', signal, access), code, market, today, now),
+    );
   }
   return bars;
 }

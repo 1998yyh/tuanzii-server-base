@@ -1,5 +1,9 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { StockMarketModule } from '../stock-market/stock-market.module';
+import { DailyCacheState, WatchlistDaily } from './entities/watchlist-daily.entity';
+import { WatchlistDailyJobs } from './watchlist-daily.jobs';
+import { WatchlistDailyStore } from './watchlist-daily.store';
 import { StockSignalScanRun } from './entities/scan-run.entity';
 import { StockSignal } from './entities/stock-signal.entity';
 import { StockWatchlist } from './entities/watchlist.entity';
@@ -18,7 +22,16 @@ import { StockStatusController } from './stock-status.controller';
 import { StockStatusService } from './stock-status.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([StockSignalScanRun, StockSignal, StockWatchlist])],
+  imports: [
+    StockMarketModule,
+    TypeOrmModule.forFeature([
+      StockSignalScanRun,
+      StockSignal,
+      StockWatchlist,
+      DailyCacheState,
+      WatchlistDaily,
+    ]),
+  ],
   controllers: [
     StockSignalsController,
     WatchlistController,
@@ -31,6 +44,8 @@ import { StockStatusService } from './stock-status.service';
     SinaScannerService,
     WatchlistService,
     WatchlistCronService,
+    WatchlistDailyStore,
+    WatchlistDailyJobs,
     StockSectorsService,
     StockPerformanceService,
     StockScanRetentionService,

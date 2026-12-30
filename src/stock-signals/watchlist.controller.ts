@@ -41,7 +41,7 @@ export class WatchlistController {
   @Get('returns')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: '查询本人观察池条目自 B 点次一交易日开盘以来的前复权涨幅' })
+  @ApiOperation({ summary: '查询本人观察池距 B 点涨幅，含日线来源、复权口径及缓存状态' })
   async returns(
     @CurrentUser() user: Omit<User, 'password'>,
     @Query() query: QueryWatchlistReturnsDto,
@@ -78,7 +78,8 @@ export class WatchlistController {
     @CurrentUser() user: Omit<User, 'password'>,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<void> {
-    return this.watchlistService.remove(user.id, id);
+    await this.watchlistService.remove(user.id, id);
+    this.performance.invalidateWatchlist(id);
   }
 
   @Post('check')

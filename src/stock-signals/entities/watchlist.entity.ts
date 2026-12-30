@@ -33,6 +33,7 @@ export class StockWatchlist {
   userId: string;
 
   /** 6 位股票代码 */
+  @Index('IDX_watchlist_code')
   @Column({ type: 'char', length: 6 })
   code: string;
 

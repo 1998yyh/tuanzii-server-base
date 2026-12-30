@@ -1,3 +1,4 @@
+import { emptyDailyStore } from './watchlist-daily.fixture';
 import { StockPerformanceService } from 'src/stock-signals/stock-performance.service';
 
 jest.mock('src/common/utils/ssrf.util', () => ({
@@ -71,7 +72,7 @@ describe('东方财富优先、腾讯备用的筛选日与距今涨幅', () => {
   beforeEach(() => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'setTimeout', 'clearTimeout'] });
     jest.setSystemTime(new Date('2026-10-27T02:01:00Z'));
-    service = new StockPerformanceService();
+    service = new StockPerformanceService(emptyDailyStore());
     fetchMock = jest.spyOn(global, 'fetch');
   });
   afterEach(() => {

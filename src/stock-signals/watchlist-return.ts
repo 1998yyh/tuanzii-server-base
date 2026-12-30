@@ -9,8 +9,10 @@ export interface DailyBar {
   open: number | null;
   close: number;
   dayPercent: number | null;
+  volume?: number | null;
 }
 export type QuoteSource = 'eastmoney' | 'tencent' | 'ths';
+export type WatchlistPriceSource = QuoteSource | 'eastmoney-trends';
 
 export interface WatchlistReturn {
   id: string;
@@ -23,8 +25,9 @@ export interface WatchlistReturn {
   exitKind: 's_close' | 'latest_close' | null;
   returnPercent: number | null;
   reason: string | null;
-  source: QuoteSource;
-  adjustment: 'qfq';
+  source: WatchlistPriceSource;
+  adjustment: 'qfq' | 'none';
+  dailyState?: 'cached' | 'stale' | 'incomplete';
   fetchedAt: string;
 }
 
@@ -58,7 +61,7 @@ export function calculateWatchlistReturn(
     returnPercent: null,
     reason: '行情暂不可用',
     source,
-    adjustment: 'qfq',
+    adjustment: source === 'eastmoney-trends' ? 'none' : 'qfq',
     fetchedAt: now.toISOString(),
   };
   const triggered = entry.status === WatchlistStatus.TRIGGERED;

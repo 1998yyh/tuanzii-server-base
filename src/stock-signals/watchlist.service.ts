@@ -7,6 +7,7 @@ import { MAIN_BOARD_CODE, StockSignalsService } from './stock-signals.service';
 import { STOCK_LIST } from './stock-list.data';
 import type { AddWatchlistItemDto } from './dto/add-watchlist-items.dto';
 import { evaluateWatchlist } from './evaluate-watchlist';
+import { WatchlistDailyStore } from './watchlist-daily.store';
 
 /** 单用户观察池上限 */
 const MAX_WATCHLIST_ITEMS = 100;
@@ -54,6 +55,7 @@ export class WatchlistService {
     @InjectRepository(StockSignal)
     private readonly signalRepo: Repository<StockSignal>,
     private readonly signalsService: StockSignalsService,
+    private readonly daily: WatchlistDailyStore,
   ) {}
 
   /** 当前用户的池子：triggered 排前，其余按创建时间倒序 */
@@ -115,7 +117,9 @@ export class WatchlistService {
 
     let checkFailed: string[] = [];
     if (toInsert.length) {
-      const newRows = await this.watchRepo.save(this.watchRepo.create(toInsert));
+      const newRows = await this.daily.changeMembership(added, (repo) =>
+        repo.save(repo.create(toInsert)),
+      );
       checkFailed = (await this.refreshAndEvaluate(newRows)).failed;
     }
 
@@ -128,7 +132,7 @@ export class WatchlistService {
     if (!row || row.userId !== userId) {
       throw new NotFoundException('观察池条目不存在');
     }
-    await this.watchRepo.remove(row);
+    await this.daily.changeMembership([row.code], (repo) => repo.remove(row));
   }
 
   /**

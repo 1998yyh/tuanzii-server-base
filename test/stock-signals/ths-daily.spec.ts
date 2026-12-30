@@ -1,3 +1,4 @@
+import { emptyDailyStore } from './watchlist-daily.fixture';
 import { StockPerformanceService } from 'src/stock-signals/stock-performance.service';
 import { WatchlistStatus } from 'src/stock-signals/entities/watchlist.entity';
 import type { ReturnEntry } from 'src/stock-signals/watchlist-return';
@@ -59,7 +60,7 @@ describe('同花顺前复权日线备用', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-12-08T15:03:00+08:00'));
-    service = new StockPerformanceService();
+    service = new StockPerformanceService(emptyDailyStore());
     upstream = jest.spyOn(global, 'fetch');
   });
   afterEach(() => {
@@ -219,12 +220,16 @@ describe('同花顺前复权日线备用', () => {
       sincePercent: null,
     });
   });
+  it('主源虽有两端价格但漏掉中间一个交易日时，只采用完整的备用区间', async () => {
+    setup({ eastmoney: ['2026-12-04,80,84', '2026-12-08,90,72'] });
+    expect(await run()).toMatchObject({ source: 'ths', returnPercent: -10 });
+  });
   it('主源恢复后缓存到期即恢复优先级，不再访问第三源', async () => {
     setup();
     expect((await run()).source).toBe('ths');
     upstream.mockClear();
     jest.setSystemTime(new Date('2026-12-08T15:09:00+08:00'));
-    setup({ eastmoney: ['2026-12-04,80,84', '2026-12-08,90,72'] });
+    setup({ eastmoney: ['2026-12-04,80,84', '2026-12-07,85,88', '2026-12-08,90,72'] });
     expect((await run()).source).toBe('eastmoney');
     expect(upstream).toHaveBeenCalledTimes(1);
   });

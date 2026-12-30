@@ -1,5 +1,15 @@
 # 变更记录
 
+## 2026-12-30 — 循势观察池日线缓存、收盘采集与移除后回收
+
+- 在 `feat/watchlist-daily-cache` 分支开发。历史日线不稳定时需要保留可核验的行情，区分等待收盘、过期结果和历史缺口，同时避免重复请求或用户移除后长期占用空间。
+- `docs/plans/2026-12-30-watchlist-daily-cache.sql`、`src/stock-signals/entities/watchlist*.ts` 和 `watchlist-daily.store.ts` 增加代码索引、按股票共享的日线和回收状态。`watchlist.service.ts`、`watchlist.controller.ts` 事务化增删，成功移除后清除对应的个人涨幅。最后一人移除后停止采集，保留 30 天，重新加入时复用，00:20 复核后级联清理。
+- `stock-performance.service.ts`、`watchlist-return.ts`、`watchlist-daily-{access,prices}.ts`、`watchlist-trading-days.ts`、`ths-daily.ts` 增加读取、跨用户请求合并、分来源退避、增量抓取、连续性与复权批次校验。原 JWT 权限和 B/S 日期规则保留。`GET /api/stock-watchlist/returns` 兼容原字段，新增可选 `dailyState` 和单独标识的 `eastmoney-trends` 未复权收盘。
+- `stock-market.module.ts`、`stock-signals.module.ts` 和 `watchlist-daily.jobs.ts` 在上海交易日 15:10、17:10 按代码补齐。缺少历史日线时从当前可核对的完整分时开始保存，复用分时接口并发和退避。此次改动不创建全市场扫描。更新 `README.md` 和 [缓存、迁移与回退说明](docs/plans/2026-12-30-watchlist-daily-cache-impl.md)。
+- `test/stock-signals` 股票专项 21 套件 250 项、Jest 全库 100 套件 1,138 项通过。新增日线访问、价格校验、定时、存储和交易日历五个文件的行覆盖率为 97.4%。`pnpm typecheck`、`pnpm build`、变更文件 ESLint 零警告、全库 ESLint 错误检查通过。使用隔离行情，未触发生产扫描、修改线上数据或发布。
+- `scripts/watchlist-daily-smoke.cjs` 在本机隔离的 MySQL 8.0.46 上用上海与 UTC 两种应用时区验证通过。测试以旧观察池建表语句准备数据，重复执行新迁移，覆盖存量用户、增量复权、三天完整分时落库、两人依次移除、29 天保留、满 30 天复核清理、并发重加及批量入池按代码回收。未回放与本任务无关的旧迁移。
+- 无新增运行依赖或环境变量。先发布能识别未复权收盘的循势前端，后端现有部署流程先运行 `scripts/run-migrations.sh` 再启动应用。历史价格表从空表开始，旧缺口依赖上游恢复。交易日历覆盖 2026 和 2027 年，任务按现有单实例部署。回退时先恢复旧后端，再恢复前端，保留新增表、索引和迁移记录。
+
 ## 2026-12-30 — 循势个股分时查询与共享缓存
 
 - 在 `feat/stock-intraday` 分支开发。循势需要在 B/S 列表中查看最近交易日的分钟行情，保留正在更新的末点并控制上游访问频率。

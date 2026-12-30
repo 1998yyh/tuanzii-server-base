@@ -1,3 +1,4 @@
+import { emptyDailyStore } from './watchlist-daily.fixture';
 import { StockPerformanceService } from 'src/stock-signals/stock-performance.service';
 import { WatchlistStatus } from 'src/stock-signals/entities/watchlist.entity';
 import type { ReturnEntry } from 'src/stock-signals/watchlist-return';
@@ -48,7 +49,7 @@ describe('观察池距 B 点涨幅', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     clock('2026-12-08T14:59:59');
-    service = new StockPerformanceService();
+    service = new StockPerformanceService(emptyDailyStore());
     upstream = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('行情中断'));
   });
   afterEach(() => {

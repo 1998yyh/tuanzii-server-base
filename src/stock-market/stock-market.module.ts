@@ -6,6 +6,6 @@ import { StockIntradayService } from './stock-intraday.service';
 @Module({
   controllers: [StockMarketController],
   providers: [StockMarketService, StockIntradayService],
-  exports: [StockMarketService],
+  exports: [StockMarketService, StockIntradayService],
 })
 export class StockMarketModule {}
